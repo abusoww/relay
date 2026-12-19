@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
       db
         .prepare(
           `SELECT * FROM documents
-           WHERE folder IN ('inbox', 'sent') AND status != 'completed'
+           WHERE folder IN ('inbox', 'sent') AND status != 'completed' AND final_unit_id != 'out-of-scope-spam'
            ORDER BY due_date_iso ASC`
         )
         .all()
@@ -29,10 +29,10 @@ export async function GET(request: NextRequest) {
           d.sla_tier === 'IMMEDIATE_24H' ||
           d.sla_tier === 'FORWARDING_3D' ||
           d.m713_conflict_lock === 1 ||
+          d.special_category_m216 === 1 ||
           d.confidential === 1
       )
-      .filter((d) => d.reg_number !== null || d.folder === 'sent' || d.sla_tier === 'IMMEDIATE_24H')
-      .slice(0, 6)
+      .slice(0, 50)
       .map((d) => ({
         id: d.id,
         reg_number: d.reg_number,
@@ -45,6 +45,7 @@ export async function GET(request: NextRequest) {
         due_date_iso: d.due_date_iso,
         confidential: d.confidential === 1,
         m713_conflict_lock: d.m713_conflict_lock === 1,
+        special_category_m216: d.special_category_m216 === 1,
         folder: d.folder,
       }));
 
@@ -59,7 +60,10 @@ export async function GET(request: NextRequest) {
         const urgent24 = unitDocs.filter((d) => d.sla_tier === 'IMMEDIATE_24H').length;
         const urgent3d = unitDocs.filter((d) => d.sla_tier === 'FORWARDING_3D').length;
         const confidentialCount = unitDocs.filter(
-          (d) => d.m713_conflict_lock === 1 || d.confidential === 1
+          (d) =>
+            d.m713_conflict_lock === 1 ||
+            d.confidential === 1 ||
+            d.special_category_m216 === 1
         ).length;
         const localOnlyCount = unitDocs.filter((d) => d.special_category_m216 === 1).length;
         const nearestDue = unitDocs.length > 0 ? unitDocs[0].due_date_iso : null;
@@ -75,7 +79,7 @@ export async function GET(request: NextRequest) {
           confidential_count: confidentialCount,
           local_only_count: localOnlyCount,
           nearest_due_iso: nearestDue,
-          has_urgent: urgent24 > 0 || urgent3d > 0 || confidentialCount > 0,
+          has_urgent: urgent24 > 0 || urgent3d > 0 || confidentialCount > 0 || localOnlyCount > 0,
         };
       })
       .filter((u) => (!urgentOnly ? true : u.has_urgent))

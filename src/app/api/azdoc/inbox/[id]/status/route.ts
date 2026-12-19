@@ -27,25 +27,57 @@ export async function POST(
       );
     }
 
+    const nextStatus = body.status;
     const db = getDb();
-    const row = toPlain<AzdocInboxRow>(
-      db.prepare('SELECT * FROM azdoc_inbox WHERE id = ?').get(azdocId)
-    );
-    if (!row) {
-      return NextResponse.json({ ok: false, error: 'AzDOC sənədi tapılmadı' }, { status: 404 });
-    }
-
     const now = new Date().toISOString();
-    const docStatus = body.status === 'completed' ? 'completed' : 'in_progress';
-    const actionLabel =
-      body.status === 'completed'
-        ? `AzDOC Pro: Cavablandırıldı (${row.reg_number})`
-        : `AzDOC Pro: İcraya götürüldü (${row.reg_number})`;
+    const docStatus = nextStatus === 'completed' ? 'completed' : 'in_progress';
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      const row = toPlain<AzdocInboxRow & { ai_suggested_unit_id?: string | null }>(
+        db
+          .prepare(
+            `SELECT a.*, d.ai_suggested_unit_id
+             FROM azdoc_inbox a
+             LEFT JOIN documents d ON d.id = a.doc_id
+             WHERE a.id = ?`
+          )
+          .get(azdocId)
+      );
+      if (!row) {
+        db.exec('ROLLBACK');
+        return NextResponse.json({ ok: false, error: 'AzDOC sənədi tapılmadı' }, { status: 404 });
+      }
+
+      if (row.status === 'completed' && nextStatus === 'in_progress') {
+        db.exec('ROLLBACK');
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'Cavablandırılmış (tamamlanmış) sənəd yenidən icrada statusuna qaytarıla bilməz',
+          },
+          { status: 409 }
+        );
+      }
+
+      if (row.status === nextStatus) {
+        db.exec('COMMIT');
+        return NextResponse.json({
+          ok: true,
+          id: azdocId,
+          doc_id: row.doc_id,
+          status: nextStatus,
+          unchanged: true,
+        });
+      }
+
+      const actionLabel =
+        nextStatus === 'completed'
+          ? `AzDOC Pro: Cavablandırıldı (${row.reg_number})`
+          : `AzDOC Pro: İcraya götürüldü (${row.reg_number})`;
+
       db.prepare('UPDATE azdoc_inbox SET status = ?, updated_at = ? WHERE id = ?').run(
-        body.status,
+        nextStatus,
         now,
         azdocId
       );
@@ -58,12 +90,19 @@ export async function POST(
         actor: `${getShortUnitNameAz(row.unit_id)}`,
         action: actionLabel,
         docId: row.doc_id,
-        aiUnit: row.unit_id,
+        aiUnit: row.ai_suggested_unit_id ?? null,
         finalUnit: row.unit_id,
-        details: { reg_number: row.reg_number, status: body.status },
+        details: { reg_number: row.reg_number, status: nextStatus },
         inTransaction: true,
       });
       db.exec('COMMIT');
+
+      return NextResponse.json({
+        ok: true,
+        id: azdocId,
+        doc_id: row.doc_id,
+        status: nextStatus,
+      });
     } catch (err) {
       try {
         db.exec('ROLLBACK');
@@ -72,13 +111,6 @@ export async function POST(
       }
       throw err;
     }
-
-    return NextResponse.json({
-      ok: true,
-      id: azdocId,
-      doc_id: row.doc_id,
-      status: body.status,
-    });
   } catch (err) {
     console.error('[POST /api/azdoc/inbox/[id]/status]', err);
     return NextResponse.json({ ok: false, error: 'Status yenilənmədi' }, { status: 500 });

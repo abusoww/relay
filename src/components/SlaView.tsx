@@ -61,48 +61,81 @@ interface SlaOverviewResponse {
 }
 
 function renderUrgentBadge(doc: SlaUrgentDoc): React.ReactNode {
+  const diffMs = doc.due_date_iso
+    ? new Date(doc.due_date_iso).getTime() - Date.now()
+    : Number.NaN;
+  const diffDays = Number.isFinite(diffMs)
+    ? Math.ceil(diffMs / (1000 * 60 * 60 * 24))
+    : Number.NaN;
+  const diffHours = Number.isFinite(diffMs)
+    ? Math.round(diffMs / (1000 * 60 * 60))
+    : Number.NaN;
+  const isOverdue =
+    (Number.isFinite(diffDays) && diffDays < 0) ||
+    (Boolean(doc.due_date_iso?.includes('T')) &&
+      doc.sla_tier === 'IMMEDIATE_24H' &&
+      Number.isFinite(diffHours) &&
+      diffHours < 0);
+
   if (
     doc.m713_conflict_lock ||
     doc.confidential ||
     doc.sla_tier === 'ETHICS_INVESTIGATION_20D'
   ) {
+    const confidentialLabel =
+      doc.sla_working_days <= 1
+        ? 'Məxfi · 24 saat'
+        : `Məxfi · ${doc.sla_working_days} iş günü`;
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E9D5FF] bg-[#F3E8FF] px-2.5 py-0.5 text-[12px] font-medium text-[#6D28D9] whitespace-nowrap shrink-0">
         <Lock size={12} strokeWidth={1.75} className="shrink-0" />
-        Məxfi · 20 iş günü
+        <span>
+          {confidentialLabel}
+          {isOverdue && (
+            <span className="font-semibold text-[#DC2626]"> · Vaxtı keçib</span>
+          )}
+        </span>
       </span>
     );
   }
 
   if (doc.sla_tier === 'IMMEDIATE_24H') {
     let suffix = '';
-    if (doc.due_date_iso) {
-      const diffHours = Math.round(
-        (new Date(doc.due_date_iso).getTime() - Date.now()) / (1000 * 60 * 60)
-      );
-      if (Number.isFinite(diffHours) && diffHours > 0 && diffHours <= 48) {
-        suffix = ` · Qalıb: ${diffHours} saat`;
-      }
+    if (!isOverdue && Number.isFinite(diffHours) && diffHours > 0 && diffHours <= 48) {
+      suffix = ` · Qalıb: ${diffHours} saat`;
     }
     return (
       <span className="inline-flex items-center rounded-full border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-0.5 text-[12px] font-medium text-[#DC2626] whitespace-nowrap shrink-0">
-        24 saat{suffix}
+        24 saat
+        {isOverdue ? (
+          <span className="font-semibold text-[#DC2626]"> · Vaxtı keçib</span>
+        ) : (
+          suffix
+        )}
       </span>
     );
   }
 
+  const daysLabel =
+    doc.sla_working_days > 0 ? `${doc.sla_working_days} iş günü` : '3 iş günü';
   let daySuffix = '';
-  if (doc.due_date_iso) {
-    const diffDays = Math.ceil(
-      (new Date(doc.due_date_iso).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
-    );
-    if (Number.isFinite(diffDays) && diffDays > 0 && diffDays <= 10) {
-      daySuffix = ` · Qalıb: ${diffDays} gün`;
-    }
+  if (!isOverdue && Number.isFinite(diffDays) && diffDays > 0 && diffDays <= 10) {
+    daySuffix = ` · Qalıb: ${diffDays} gün`;
   }
   return (
-    <span className="inline-flex items-center rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[12px] font-medium text-[#B45309] whitespace-nowrap shrink-0">
-      3 iş günü{daySuffix}
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap shrink-0 ${
+        isOverdue
+          ? 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
+          : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+      }`}
+    >
+      {daysLabel}
+      {isOverdue ? (
+        <span className="font-semibold text-[#DC2626]"> · Vaxtı keçib</span>
+      ) : (
+        daySuffix
+      )}
     </span>
   );
 }
@@ -335,7 +368,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                   setUrgentOnly(false);
                 }}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  typeFilter === 'all' && !urgentOnly
+                  typeFilter === 'all'
                     ? 'bg-[#EFF6FF] text-[#2563EB]'
                     : 'text-[#4B5563] hover:bg-[#F3F4F6]'
                 }`}
@@ -349,7 +382,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                   setUrgentOnly(false);
                 }}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  typeFilter === 'faculty' && !urgentOnly
+                  typeFilter === 'faculty'
                     ? 'bg-[#EFF6FF] text-[#2563EB]'
                     : 'text-[#4B5563] hover:bg-[#F3F4F6]'
                 }`}
@@ -363,7 +396,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                   setUrgentOnly(false);
                 }}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  typeFilter === 'admin_unit' && !urgentOnly
+                  typeFilter === 'admin_unit'
                     ? 'bg-[#EFF6FF] text-[#2563EB]'
                     : 'text-[#4B5563] hover:bg-[#F3F4F6]'
                 }`}

@@ -37,6 +37,7 @@ interface FraudCaseItem {
   fraud_risk_level: string;
   fraud_flags: FraudFlag[];
   primary_flag?: FraudFlag;
+  quarantine_released?: boolean;
   source_label_az: string;
   created_at: string;
 }
@@ -84,12 +85,27 @@ interface VerifyResponse {
 
 function formatTimeHmsAz(iso: string): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(11, 19) || iso;
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  const ss = String(d.getUTCSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+  const trimmed = iso.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}Z`
+    : trimmed;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return trimmed.slice(11, 19) || trimmed;
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Baku',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).format(d);
+  } catch {
+    const baku = new Date(d.getTime() + 4 * 60 * 60 * 1000);
+    const hh = String(baku.getUTCHours()).padStart(2, '0');
+    const mm = String(baku.getUTCMinutes()).padStart(2, '0');
+    const ss = String(baku.getUTCSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
 }
 
 function formatRouteCell(row: SecurityAuditRow): string {
@@ -438,6 +454,13 @@ export function SecurityAuditView({
                           ) : (
                             <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 whitespace-nowrap shrink-0">
                               Yüksək risk
+                            </span>
+                          )}
+
+                          {Boolean(c.quarantine_released) && c.folder !== 'quarantine' && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 whitespace-nowrap shrink-0">
+                              <CheckCircle2 size={11} strokeWidth={2} className="shrink-0" />
+                              Karantindən çıxarılıb
                             </span>
                           )}
 

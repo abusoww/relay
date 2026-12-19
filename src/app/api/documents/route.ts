@@ -8,17 +8,22 @@ function matchesFormat(doc: DocumentRow, format: string): boolean {
   if (!format || format === 'all') return true;
   const fn = doc.original_filename.toLowerCase();
   const mime = (doc.mime_type || '').toLowerCase();
+  const isEmlExt = fn.endsWith('.eml');
+  const isDocxExt = fn.endsWith('.docx');
   if (format === 'scan') {
     return doc.processing_channel === 'B' || mime.startsWith('image/');
   }
   if (format === 'pdf') {
+    if (isEmlExt || isDocxExt) return false;
     return mime === 'application/pdf' || fn.endsWith('.pdf');
   }
   if (format === 'docx') {
-    return mime.includes('wordprocessingml') || fn.endsWith('.docx');
+    if (isEmlExt) return false;
+    return mime.includes('wordprocessingml') || isDocxExt;
   }
   if (format === 'eml') {
-    return mime === 'message/rfc822' || fn.endsWith('.eml');
+    if (isDocxExt) return false;
+    return mime === 'message/rfc822' || isEmlExt;
   }
   return true;
 }
@@ -43,6 +48,7 @@ export async function GET(request: NextRequest) {
     const db = getDb();
     const { searchParams } = request.nextUrl;
     const folder = searchParams.get('folder') || 'inbox';
+    const scope = (searchParams.get('scope') || '').trim();
     const filter = searchParams.get('filter') || 'all';
     const q = (searchParams.get('q') || '').trim().toLowerCase();
     const unit = (searchParams.get('unit') || '').trim();
@@ -80,7 +86,14 @@ export async function GET(request: NextRequest) {
     }
 
     let filtered = allRows.map(enrichDocument);
-    if (folder && folder !== 'all') {
+    if (scope === 'active') {
+      filtered = filtered.filter(
+        (d) =>
+          (d.folder === 'inbox' || d.folder === 'sent') &&
+          d.status !== 'completed' &&
+          d.final_unit_id !== 'out-of-scope-spam'
+      );
+    } else if (folder && folder !== 'all') {
       filtered = filtered.filter((d) => d.folder === folder);
     }
 
@@ -111,8 +124,10 @@ export async function GET(request: NextRequest) {
     }
 
     if (unit && unit !== 'all') {
-      filtered = filtered.filter(
-        (d) => d.final_unit_id === unit || (d.co_executors || []).includes(unit)
+      filtered = filtered.filter((d) =>
+        scope === 'active'
+          ? d.final_unit_id === unit
+          : d.final_unit_id === unit || (d.co_executors || []).includes(unit)
       );
     }
 

@@ -7,7 +7,8 @@ import {
 import { appendAuditLog } from './audit';
 import { enrichDocument, getSettings, setSetting, toPlain } from './db';
 import { extractDocumentFromBuffer } from './ingest';
-import { routeDocumentWithCascade } from './ai-router';
+import { routeDocumentWithCascade, type RouteDocumentResult } from './ai-router';
+import { classifyOffline } from './offline-classifier';
 import {
   detectSenderSpoofing,
   detectSpecialCategoryM216,
@@ -118,7 +119,7 @@ export async function processAndStoreDocument(params: {
     return enrichDocument(row);
   }
 
-  // 2. Local Security Shield: PII Masking, M.2.1.6 Check, Prompt-Injection Pre-Scan
+  // 2. Local Security Shield: PII Masking, M.2.1.6 Check, Prompt-Injection Pre-Scan, Pre-Cloud Fraud Guard
   const preTextForM216 = `${originalFilename}\n${ingested.extractedTextOriginal}`;
   const m216Pre = detectSpecialCategoryM216(preTextForM216);
   const piiPre = maskPiiLocal(ingested.extractedTextOriginal);
@@ -132,22 +133,79 @@ export async function processAndStoreDocument(params: {
           : 'docx';
   const injPre = scanPromptInjection(piiPre.maskedText, sourceHint);
 
-  // 3. 4-Tier AI Cascade (with pre-cloud M.2.1.6 hard block, fail-closed On-Prem, Tier 0 cache, Gemini, Cloudflare, Offline)
-  const routed = await routeDocumentWithCascade({
-    db,
-    docId: ingested.docId,
-    originalFilename,
-    processingChannel: ingested.processingChannel,
-    extractedTextOriginal: ingested.extractedTextOriginal,
-    maskedText: piiPre.maskedText,
-    signatureHint: ingested.signatureStatus,
-    visionImagePaths: ingested.visionImagePaths,
-    m216PreTriggered: m216Pre.triggered,
-    injectionPreDetected: injPre.detected,
-    injectionPreReason: injPre.reasonAz,
-    xmlWrapped: injPre.xmlWrapped,
-    xmlNonce: injPre.nonce,
-  });
+  const preSigTampered = ingested.signatureStatus === 'sig_tampered_or_partial';
+  const preSpoofFlag = detectSenderSpoofing(ingested.extractedTextOriginal, ingested.mimeType);
+
+  let routed: RouteDocumentResult;
+  if (preSigTampered || preSpoofFlag) {
+    // Pre-cloud Fraud Guard: 0 cloud calls for tampered signatures or spoofed senders!
+    const tForensics = Date.now();
+    const localMeta = classifyOffline(piiPre.maskedText, {
+      filename: originalFilename,
+      isScan: ingested.processingChannel === 'B',
+      m216Triggered: m216Pre.triggered,
+    });
+    const forensicCodes = [
+      ...(preSigTampered ? ['SIG_TAMPERED'] : []),
+      ...(preSpoofFlag ? [preSpoofFlag.code] : []),
+    ];
+    const forensicReason = preSigTampered
+      ? 'Rəqəmsal imza imzalanmadan sonra pozulub — buluda göndərilmədən karantinə alındı'
+      : preSpoofFlag?.detail_az || 'Saxta rəsmi göndərən aşkarlandı — buluda göndərilmədən karantinə alındı';
+
+    routed = {
+      output: {
+        ...localMeta,
+        confidence: 0,
+        derkenar_az: 'Saxtakarlıq yoxlaması tələb olunur — icraya verilməsin.',
+        reason_az: forensicReason,
+      },
+      providerTier: 'quarantined',
+      modelUsed: 'local-forensics-guard',
+      latencyMs: Math.max(1, Date.now() - tForensics),
+      lastAiPayload: {
+        blocked: true,
+        cloud_bytes_sent: 0,
+        forensic_guard: true,
+        forensic_codes: forensicCodes,
+        filename: '[LOKALDA SAXLANILIB]',
+      },
+      m216Triggered: m216Pre.triggered,
+      m713Locked: false,
+      m713BlockedUnitId: null,
+      confidential: m216Pre.triggered,
+      injectionDetected: injPre.detected,
+      injectionReason: injPre.reasonAz,
+    };
+  } else {
+    // 3. 4-Tier AI Cascade (with pre-cloud M.2.1.6 hard block, fail-closed On-Prem, Tier 0 cache, Gemini, Cloudflare, Offline)
+    routed = await routeDocumentWithCascade({
+      db,
+      docId: ingested.docId,
+      originalFilename,
+      processingChannel: ingested.processingChannel,
+      extractedTextOriginal: ingested.extractedTextOriginal,
+      maskedText: piiPre.maskedText,
+      signatureHint: ingested.signatureStatus,
+      visionImagePaths: ingested.visionImagePaths,
+      m216PreTriggered: m216Pre.triggered,
+      injectionPreDetected: injPre.detected,
+      injectionPreReason: injPre.reasonAz,
+      xmlWrapped: injPre.xmlWrapped,
+      xmlNonce: injPre.nonce,
+    });
+  }
+
+  const rawConfidence = Number.isFinite(routed.output.confidence) ? routed.output.confidence : 0;
+  const safeConfidence = Math.max(
+    0,
+    Math.min(
+      100,
+      rawConfidence > 0 && rawConfidence <= 1
+        ? Math.round(rawConfidence * 100)
+        : Math.round(rawConfidence)
+    )
+  );
 
   // Merge post-OCR text & PII results if Channel B
   const finalOriginalText =
@@ -173,13 +231,31 @@ export async function processAndStoreDocument(params: {
   let finMismatchFlag: FraudFlag | null = null;
   const currentApplicantName = extractApplicantDisplayName(finalPiiItems);
   if (finalFinHmac) {
-    const prev = toPlain<{ doc_id: string; applicant_name?: string | null }>(
+    let prev = toPlain<{ doc_id: string; applicant_name?: string | null }>(
       db
         .prepare(
-          'SELECT doc_id, applicant_name FROM pii_vault WHERE fin_hmac = ? ORDER BY created_at ASC LIMIT 1'
+          `SELECT p.doc_id, p.applicant_name
+           FROM pii_vault p
+           JOIN documents d ON d.id = p.doc_id
+           WHERE p.fin_hmac = ? AND p.doc_id != ? AND d.folder IN ('inbox', 'sent')
+           ORDER BY (p.applicant_name IS NULL) ASC, p.created_at ASC
+           LIMIT 1`
         )
-        .get(finalFinHmac)
+        .get(finalFinHmac, ingested.docId)
     );
+    if (!prev) {
+      prev = toPlain<{ doc_id: string; applicant_name?: string | null }>(
+        db
+          .prepare(
+            `SELECT doc_id, applicant_name
+             FROM pii_vault
+             WHERE fin_hmac = ? AND doc_id != ?
+             ORDER BY (applicant_name IS NULL) ASC, created_at ASC
+             LIMIT 1`
+          )
+          .get(finalFinHmac, ingested.docId)
+      );
+    }
     if (prev && prev.doc_id !== ingested.docId) {
       repeatAppealOfDocId = prev.doc_id;
       if (prev.applicant_name && currentApplicantName && namesConflict(prev.applicant_name, currentApplicantName)) {
@@ -207,7 +283,7 @@ export async function processAndStoreDocument(params: {
       evidence_az: `pdfsig: Total document signed = false (${ingested.signatureIssuer || 'PKCS#7'})`,
     });
   }
-  const spoofFlag = detectSenderSpoofing(finalOriginalText, ingested.mimeType);
+  const spoofFlag = preSpoofFlag ?? detectSenderSpoofing(finalOriginalText, ingested.mimeType);
   if (spoofFlag) {
     fraudFlags.push(spoofFlag);
   }
@@ -329,7 +405,7 @@ export async function processAndStoreDocument(params: {
     routed.latencyMs,
     routed.output.unit_id,
     routed.output.secondary_unit_id,
-    routed.output.confidence,
+    safeConfidence,
     JSON.stringify(routed.output.evidence_quotes_az),
     routed.output.reason_az,
     routed.output.summary_az,
@@ -366,8 +442,16 @@ export async function processAndStoreDocument(params: {
   ).run(ingested.docId, finalFinHmac, currentApplicantName, JSON.stringify(finalPiiItems), now);
 
   // Write contextual Audit Log entry
+  const hasForensicFraudQuarantine = fraudFlags.some(
+    (f) =>
+      f.code === 'SIG_TAMPERED' ||
+      f.code === 'SPOOFED_SENDER' ||
+      f.code === 'FIN_IDENTITY_MISMATCH'
+  );
   let auditAction = 'Yeni sənəd təsnif edildi';
-  if (routed.injectionDetected) {
+  if (hasForensicFraudQuarantine) {
+    auditAction = 'Karantinə alındı (Saxtakarlıq / Fraud)';
+  } else if (routed.injectionDetected) {
     auditAction = 'Karantinə alındı (Gizli əmr)';
   } else if (routed.m216Triggered) {
     auditAction = 'Yalnız lokal işləndi (M.2.1.6)';
@@ -384,13 +468,14 @@ export async function processAndStoreDocument(params: {
     action: auditAction,
     docId: ingested.docId,
     aiUnit: routed.m713Locked && routed.m713BlockedUnitId ? routed.m713BlockedUnitId : routed.output.unit_id,
-    finalUnit: routed.injectionDetected ? null : routed.output.unit_id,
+    finalUnit: folder === 'quarantine' ? null : routed.output.unit_id,
     details: {
       channel: ingested.processingChannel,
       tier: routed.providerTier,
       model: routed.modelUsed,
       extension_mismatch_repaired: ingested.extensionMismatchRepaired,
       pii_count: finalPiiCount,
+      ...(fraudFlags.length > 0 ? { fraud_codes: fraudFlags.map((f) => f.code) } : {}),
     },
   });
 
@@ -400,20 +485,34 @@ export async function processAndStoreDocument(params: {
     settings.auto_route_enabled === 'true' &&
     folder === 'inbox' &&
     status === 'pending_review' &&
+    fraudFlags.length === 0 &&
     !routed.injectionDetected &&
     !routed.m216Triggered &&
     !routed.m713Locked &&
     !routed.confidential &&
     finalSigStatus !== 'none_detected' &&
     finalSigStatus !== 'sig_tampered_or_partial' &&
-    routed.output.confidence >= 88 &&
+    safeConfidence >= 88 &&
     !isSpam;
 
   if (canAutoRoute) {
-    const nextSeq = Number(settings.last_reg_seq || '4182') + 1;
-    const regNumber = `VM-${nextSeq}`;
     db.exec('BEGIN IMMEDIATE');
     try {
+      const seqRow = toPlain<{ value: string }>(
+        db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
+      );
+      let nextSeq = Number(seqRow?.value || '4182') + 1;
+      if (!Number.isFinite(nextSeq) || nextSeq < 1) {
+        nextSeq = 4183;
+      }
+      while (
+        db
+          .prepare('SELECT 1 FROM documents WHERE reg_number = ? LIMIT 1')
+          .get(`VM-${nextSeq}`)
+      ) {
+        nextSeq += 1;
+      }
+      const regNumber = `VM-${nextSeq}`;
       setSetting(db, 'last_reg_seq', String(nextSeq));
       db.prepare(
         `UPDATE documents SET reg_number = ?, folder = 'sent', status = 'sent_to_azdoc', updated_at = ? WHERE id = ?`

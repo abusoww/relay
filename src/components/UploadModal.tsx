@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   Check,
   CheckCircle2,
@@ -23,6 +24,7 @@ export interface UploadModalProps {
   open: boolean;
   onClose: () => void;
   onUploaded: (docId: string, folder: DocFolder) => void;
+  onAnyUploaded?: () => void;
 }
 
 type UploadPipelineStage = 1 | 2 | 3 | 4;
@@ -75,7 +77,7 @@ function getFileIcon(filename: string) {
 function getUploadStatusPill(doc: DocumentSummary): {
   label: string;
   toneClass: string;
-  icon: 'check' | 'lock' | 'shield' | 'ban';
+  icon: 'check' | 'lock' | 'shield' | 'ban' | 'warning';
 } {
   if ((doc.fraud_flags?.length ?? 0) > 0 || doc.signature_status === 'sig_tampered_or_partial') {
     return {
@@ -98,6 +100,13 @@ function getUploadStatusPill(doc: DocumentSummary): {
       icon: 'ban',
     };
   }
+  if (doc.status === 'needs_manual_review') {
+    return {
+      label: 'Əl ilə yoxlama',
+      toneClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      icon: 'warning',
+    };
+  }
   if (doc.special_category_m216 === 1) {
     return {
       label: 'Yalnız lokal',
@@ -112,13 +121,30 @@ function getUploadStatusPill(doc: DocumentSummary): {
       icon: 'lock',
     };
   }
-  if (
-    doc.signature_status === 'sima_valid' ||
-    doc.signature_status === 'asan_valid' ||
-    doc.signature_status === 'digital_valid'
-  ) {
+  if (doc.signature_status === 'sima_valid') {
     return {
       label: 'SİMA · Gələnlər',
+      toneClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      icon: 'check',
+    };
+  }
+  if (doc.signature_status === 'asan_valid') {
+    return {
+      label: 'ASAN · Gələnlər',
+      toneClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      icon: 'check',
+    };
+  }
+  if (doc.signature_status === 'digital_valid') {
+    return {
+      label: 'İmzalı · Gələnlər',
+      toneClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      icon: 'check',
+    };
+  }
+  if (doc.signature_status === 'handwritten_detected') {
+    return {
+      label: 'Əlyazma · Gələnlər',
       toneClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
       icon: 'check',
     };
@@ -138,7 +164,7 @@ function formatCountdown(expiresAtIso: string | undefined): string {
   return `${mm}:${ss}`;
 }
 
-export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
+export function UploadModal({ open, onClose, onUploaded, onAnyUploaded }: UploadModalProps) {
   const [dragOver, setDragOver] = useState(false);
   const [items, setItems] = useState<UploadItemRow[]>([]);
   const [scanToken, setScanToken] = useState<ScanTokenPayload | null>(null);
@@ -147,6 +173,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
   const [countdown, setCountdown] = useState('15:00');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stageTimersRef = useRef<Set<number>>(new Set());
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
     const timers = stageTimersRef.current;
@@ -155,6 +182,15 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
       timers.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      stageTimersRef.current.forEach((id) => window.clearTimeout(id));
+      stageTimersRef.current.clear();
+      setItems([]);
+    }
+    prevOpenRef.current = open;
+  }, [open]);
 
   const loadScanToken = useCallback(async (rotate = false) => {
     setRotatingToken(true);
@@ -245,7 +281,16 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
             method: 'POST',
             body: fd,
           });
-          const data = await res.json();
+          let data: {
+            processed?: DocumentSummary[];
+            errors?: Array<{ reason_az?: string }>;
+            error?: string;
+          } = {};
+          try {
+            data = await res.json();
+          } catch {
+            data = { error: `Server cavabı oxunmadı (${res.status})` };
+          }
           settled = true;
           if (res.ok && Array.isArray(data.processed) && data.processed.length > 0) {
             const doc = data.processed[0] as DocumentSummary;
@@ -254,6 +299,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                 row.localId === targetId ? { ...row, state: 'done', stage: 4, doc } : row
               )
             );
+            onAnyUploaded?.();
           } else {
             const reason =
               data.errors?.[0]?.reason_az || data.error || 'Fayl emal edilə bilmədi';
@@ -281,7 +327,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
         }
       })
     );
-  }, []);
+  }, [onAnyUploaded]);
 
   if (!open) return null;
 
@@ -381,6 +427,8 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                   const FileIcon = getFileIcon(row.filename);
                   const pill = row.doc ? getUploadStatusPill(row.doc) : null;
                   const stageMeta = getUploadStageMeta(row.state === 'done' ? 4 : row.stage);
+                  const isManualReview =
+                    row.state === 'done' && row.doc?.status === 'needs_manual_review';
 
                   return (
                     <button
@@ -431,6 +479,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                             {pill.icon === 'lock' && <Lock size={11} strokeWidth={2} />}
                             {pill.icon === 'shield' && <ShieldAlert size={11} strokeWidth={2} />}
                             {pill.icon === 'ban' && <Ban size={11} strokeWidth={2} />}
+                            {pill.icon === 'warning' && <AlertTriangle size={11} strokeWidth={2} />}
                             <span>{pill.label}</span>
                           </span>
                         )}
@@ -442,7 +491,9 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                           <div
                             className={`h-full rounded-full transition-[width] duration-300 ${
                               row.state === 'done'
-                                ? 'bg-emerald-500'
+                                ? isManualReview
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'
                                 : row.state === 'error'
                                   ? 'bg-red-500'
                                   : 'bg-[#2563EB]'
@@ -467,7 +518,9 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                                 key={step.stage}
                                 className={`inline-flex items-center gap-1 text-[10.5px] leading-none whitespace-nowrap shrink-0 ${
                                   isCompleted
-                                    ? 'text-emerald-700 font-medium'
+                                    ? isManualReview
+                                      ? 'text-amber-700 font-medium'
+                                      : 'text-emerald-700 font-medium'
                                     : isActive
                                       ? 'text-[#2563EB] font-semibold'
                                       : isErrorStep
@@ -476,11 +529,23 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                                 }`}
                               >
                                 {isCompleted ? (
-                                  <Check
-                                    size={10}
-                                    strokeWidth={2.25}
-                                    className="text-emerald-600 shrink-0"
-                                  />
+                                  isManualReview && step.stage === 4 ? (
+                                    <AlertTriangle
+                                      size={10}
+                                      strokeWidth={2.25}
+                                      className="text-amber-600 shrink-0"
+                                    />
+                                  ) : (
+                                    <Check
+                                      size={10}
+                                      strokeWidth={2.25}
+                                      className={
+                                        isManualReview
+                                          ? 'text-amber-600 shrink-0'
+                                          : 'text-emerald-600 shrink-0'
+                                      }
+                                    />
+                                  )
                                 ) : isActive ? (
                                   <Loader2
                                     size={10}

@@ -130,7 +130,80 @@ function isValidUtf8TextBuffer(buffer: Buffer, ext: string): boolean {
   }
 }
 
+function zipContainsEntry(buffer: Buffer, targetEntry: string): boolean {
+  const targetBuf = Buffer.from(targetEntry, 'utf8');
+
+  // Scan ZIP Central Directory File Headers (PK\x01\x02)
+  const cdSig = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+  let pos = 0;
+  while ((pos = buffer.indexOf(cdSig, pos)) !== -1) {
+    if (pos + 46 <= buffer.length) {
+      const nameLen = buffer.readUInt16LE(pos + 28);
+      const nameStart = pos + 46;
+      if (
+        nameLen === targetBuf.length &&
+        nameStart + nameLen <= buffer.length &&
+        buffer.subarray(nameStart, nameStart + nameLen).equals(targetBuf)
+      ) {
+        return true;
+      }
+    }
+    pos += 4;
+  }
+
+  // Fallback: scan ZIP Local File Headers (PK\x03\x04)
+  const lfhSig = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+  pos = 0;
+  while ((pos = buffer.indexOf(lfhSig, pos)) !== -1) {
+    if (pos + 30 <= buffer.length) {
+      const nameLen = buffer.readUInt16LE(pos + 26);
+      const nameStart = pos + 30;
+      if (
+        nameLen === targetBuf.length &&
+        nameStart + nameLen <= buffer.length &&
+        buffer.subarray(nameStart, nameStart + nameLen).equals(targetBuf)
+      ) {
+        return true;
+      }
+    }
+    pos += 4;
+  }
+
+  return false;
+}
+
+function hasMultipleRfc822HeadersAtStart(headAscii: string): boolean {
+  const lines = headAscii.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const requiredMatches = new Set<string>();
+  let started = false;
+
+  for (const rawLine of lines.slice(0, 25)) {
+    const line = rawLine.trimEnd();
+    if (line === '') {
+      if (started) break;
+      continue;
+    }
+    if (started && /^[ \t]+\S/.test(line)) {
+      continue;
+    }
+    const coreMatch = line.match(/^(From|Subject|To|Date|MIME-Version):/i);
+    if (coreMatch) {
+      started = true;
+      requiredMatches.add(coreMatch[1].toLowerCase());
+      continue;
+    }
+    if (/^[A-Za-z][A-Za-z0-9-]{1,31}:/.test(line)) {
+      started = true;
+      continue;
+    }
+    break;
+  }
+
+  return requiredMatches.size >= 2;
+}
+
 function detectBufferFormat(buffer: Buffer, filename: string, providedMime?: string): MagicDetection {
+  void providedMime;
   const ext = path.extname(filename || '').toLowerCase();
   const head12 = buffer.subarray(0, 12);
 
@@ -149,9 +222,16 @@ function detectBufferFormat(buffer: Buffer, filename: string, providedMime?: str
     buffer[2] === 0x03 &&
     buffer[3] === 0x04
   ) {
+    if (zipContainsEntry(buffer, 'word/document.xml')) {
+      return {
+        kind: 'docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        extensionMismatchRepaired: ext !== '.docx',
+      };
+    }
     return {
-      kind: 'docx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      kind: 'unsupported',
+      mimeType: 'application/octet-stream',
       extensionMismatchRepaired: false,
     };
   }
@@ -182,13 +262,12 @@ function detectBufferFormat(buffer: Buffer, filename: string, providedMime?: str
     return { kind: 'image', mimeType: 'image/webp', extensionMismatchRepaired: false };
   }
 
-  const head1024 = buffer.subarray(0, 1024);
-  const hasNulInHead = head1024.includes(0);
-  const headAscii = head1024.toString('latin1');
+  const head2048 = buffer.subarray(0, 2048);
+  const hasNulInHead = head2048.includes(0);
+  const headAscii = head2048.toString('latin1');
   if (
     ext === '.eml' ||
-    (!hasNulInHead &&
-      /^(From|Return-Path|Delivered-To|MIME-Version|Subject|Received):/im.test(headAscii))
+    (!hasNulInHead && hasMultipleRfc822HeadersAtStart(headAscii))
   ) {
     return { kind: 'eml', mimeType: 'message/rfc822', extensionMismatchRepaired: false };
   }
@@ -196,16 +275,34 @@ function detectBufferFormat(buffer: Buffer, filename: string, providedMime?: str
   if (isValidUtf8TextBuffer(buffer, ext)) {
     return {
       kind: 'text',
-      mimeType: ext === '.csv' ? 'text/csv' : providedMime || 'text/plain',
+      mimeType: ext === '.csv' ? 'text/csv' : 'text/plain',
       extensionMismatchRepaired: false,
     };
   }
 
   return {
     kind: 'unsupported',
-    mimeType: providedMime || 'application/octet-stream',
+    mimeType: 'application/octet-stream',
     extensionMismatchRepaired: false,
   };
+}
+
+function extractIssuerFromSigBlock(block: string): string | null {
+  const cnMatch = block.match(/Signer Certificate Common Name:\s*(.+)/i);
+  if (cnMatch && cnMatch[1]) {
+    const candidate = cnMatch[1].trim();
+    if (candidate && !/^\(Not available\)$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+  const dnMatch = block.match(/Signer full Distinguished Name:\s*(.+)/i);
+  if (dnMatch && dnMatch[1]) {
+    const candidate = dnMatch[1].trim();
+    if (candidate && !/^\(Not available\)$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 function parsePdfSigOutput(output: string): {
@@ -213,7 +310,7 @@ function parsePdfSigOutput(output: string): {
   signatureIssuer: string | null;
   signatureIsTestCa: boolean;
 } {
-  if (/does not contain any signatures/i.test(output) || !/Signature #\d+/i.test(output)) {
+  if (/does not contain any signatures/i.test(output) || !/^Signature #\d+:/im.test(output)) {
     return {
       signatureStatus: 'none_detected',
       signatureIssuer: null,
@@ -221,46 +318,63 @@ function parsePdfSigOutput(output: string): {
     };
   }
 
-  const cnMatch = output.match(/Signer Certificate Common Name:\s*(.+)/i);
-  const dnMatch = output.match(/Signer full Distinguished Name:\s*(.+)/i);
-
-  let issuer: string | null = null;
-  if (cnMatch && cnMatch[1]) {
-    const candidate = cnMatch[1].trim();
-    if (candidate && !/^\(Not available\)$/i.test(candidate)) {
-      issuer = candidate;
-    }
-  }
-  if (!issuer && dnMatch && dnMatch[1]) {
-    const candidate = dnMatch[1].trim();
-    if (candidate && !/^\(Not available\)$/i.test(candidate)) {
-      issuer = candidate;
-    }
-  }
-
-  const signatureIsTestCa = /test/i.test(issuer ?? '');
-  const isSigValid = /Signature Validation:\s*Signature is Valid\./i.test(output);
-  const isTotalSigned = /Total document signed/i.test(output);
-
-  if (!isSigValid || !isTotalSigned) {
+  const blocks = output.split(/^Signature #\d+:/im).slice(1);
+  if (blocks.length === 0) {
     return {
-      signatureStatus: 'sig_tampered_or_partial',
-      signatureIssuer: issuer,
-      signatureIsTestCa,
+      signatureStatus: 'none_detected',
+      signatureIssuer: null,
+      signatureIsTestCa: false,
     };
   }
 
-  let signatureStatus: SignatureStatus = 'digital_valid';
-  if (/s[iıİ]ma/iu.test(issuer ?? '')) {
-    signatureStatus = 'sima_valid';
-  } else if (/asan/iu.test(issuer ?? '')) {
-    signatureStatus = 'asan_valid';
+  let primaryIssuer: string | null = null;
+  let anyTestCa = false;
+  let tamperedIssuer: string | null = null;
+  let anyTampered = false;
+  let detectedValidStatus: SignatureStatus = 'digital_valid';
+
+  for (const block of blocks) {
+    const issuer = extractIssuerFromSigBlock(block);
+    if (!primaryIssuer && issuer) {
+      primaryIssuer = issuer;
+    }
+    if (issuer && /test/i.test(issuer)) {
+      anyTestCa = true;
+    }
+
+    const hasValidationLine = /Signature Validation:/i.test(block);
+    const isSigValid = /Signature Validation:\s*Signature is Valid\./i.test(block);
+    const isTotalSigned =
+      /\bTotal document signed\b/i.test(block) &&
+      !/\bNot\s+total\s+document\s+signed\b/i.test(block);
+
+    if (!isSigValid || (hasValidationLine && !isTotalSigned) || !isTotalSigned) {
+      anyTampered = true;
+      if (!tamperedIssuer && issuer) {
+        tamperedIssuer = issuer;
+      }
+      continue;
+    }
+
+    if (/s[iıİ]ma/iu.test(issuer ?? '')) {
+      detectedValidStatus = 'sima_valid';
+    } else if (/asan/iu.test(issuer ?? '') && detectedValidStatus !== 'sima_valid') {
+      detectedValidStatus = 'asan_valid';
+    }
+  }
+
+  if (anyTampered) {
+    return {
+      signatureStatus: 'sig_tampered_or_partial',
+      signatureIssuer: tamperedIssuer ?? primaryIssuer,
+      signatureIsTestCa: anyTestCa,
+    };
   }
 
   return {
-    signatureStatus,
-    signatureIssuer: issuer,
-    signatureIsTestCa,
+    signatureStatus: detectedValidStatus,
+    signatureIssuer: primaryIssuer,
+    signatureIsTestCa: anyTestCa,
   };
 }
 
@@ -338,8 +452,11 @@ async function extractPdf(
 
     const textRes = await runExecFile('/usr/bin/pdftotext', ['-enc', 'UTF-8', pdfPath, '-']);
     const trimmedText = textRes.stdout.trim();
+    const charsPerPage = trimmedText.length / Math.max(1, pageCount);
+    const isScannedOrWatermarked =
+      trimmedText.length < 30 || (trimmedText.length < 150 && charsPerPage < 60);
 
-    if (trimmedText.length >= 30) {
+    if (!isScannedOrWatermarked) {
       return {
         processingChannel: 'A',
         pageCount,
@@ -350,12 +467,10 @@ async function extractPdf(
       };
     }
 
-    const pagesToRender =
-      maxImages <= 0
-        ? []
-        : pageCount >= 2 && maxImages >= 2
-          ? [1, pageCount]
-          : [1];
+    const candidatePages = Array.from(
+      new Set([1, Math.min(2, pageCount), pageCount].filter((p) => p >= 1 && p <= pageCount))
+    ).sort((a, b) => a - b);
+    const pagesToRender = maxImages <= 0 ? [] : candidatePages.slice(0, maxImages);
 
     const visionImagePaths: string[] = [];
     for (let i = 0; i < pagesToRender.length; i++) {
@@ -529,14 +644,50 @@ async function extractImage(
 }
 
 function shouldPreferSignature(next: SignatureStatus, current: SignatureStatus): boolean {
+  if (current === 'sig_tampered_or_partial') return false;
+  if (next === 'sig_tampered_or_partial') return true;
   if (current === 'none_detected' && next !== 'none_detected') return true;
-  if (
-    current === 'sig_tampered_or_partial' &&
-    (next === 'sima_valid' || next === 'asan_valid' || next === 'digital_valid')
-  ) {
-    return true;
-  }
   return false;
+}
+
+function formatMailHeaderValue(val: unknown): string | null {
+  if (val == null) return null;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/\r?\n/g, ' ').trim();
+    return cleaned || null;
+  }
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .map((item) => formatMailHeaderValue(item))
+      .filter((s): s is string => Boolean(s));
+    return parts.length > 0 ? parts.join(', ') : null;
+  }
+  if (typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.text === 'string' && obj.text.trim()) {
+      return obj.text.replace(/\r?\n/g, ' ').trim();
+    }
+    if (typeof obj.value === 'string' && obj.value.trim()) {
+      return obj.value.replace(/\r?\n/g, ' ').trim();
+    }
+    if (Array.isArray(obj.value)) {
+      const addrParts = obj.value
+        .map((entry) => {
+          if (entry && typeof entry === 'object') {
+            const addr = entry as { name?: string; address?: string };
+            if (addr.name && addr.address) return `"${addr.name}" <${addr.address}>`;
+            if (addr.address) return addr.address;
+          }
+          return formatMailHeaderValue(entry);
+        })
+        .filter((s): s is string => Boolean(s));
+      if (addrParts.length > 0) return addrParts.join(', ');
+    }
+  }
+  return null;
 }
 
 async function extractEml(
@@ -549,11 +700,28 @@ async function extractEml(
   attachments: string[];
 }> {
   const parsed = await simpleParser(buffer);
+  const fromHeader =
+    formatMailHeaderValue(parsed.from) || formatMailHeaderValue(parsed.headers?.get('from'));
+  const returnPathHeader = formatMailHeaderValue(parsed.headers?.get('return-path'));
+  const replyToHeader =
+    formatMailHeaderValue(parsed.replyTo) ||
+    formatMailHeaderValue(parsed.headers?.get('reply-to'));
+  const toHeader =
+    formatMailHeaderValue(parsed.to) || formatMailHeaderValue(parsed.headers?.get('to'));
+  const subjectHeader =
+    formatMailHeaderValue(parsed.subject) || formatMailHeaderValue(parsed.headers?.get('subject'));
+  const dateHeader =
+    (parsed.date && !Number.isNaN(parsed.date.getTime()) ? parsed.date.toISOString() : null) ||
+    formatMailHeaderValue(parsed.headers?.get('date'));
+
   const headerLines = [
-    `Mövzu: ${parsed.subject || '(Mövzu yoxdur)'}`,
-    `Kimdən: ${parsed.from?.text || '(Naməlum)'}`,
-    parsed.date ? `Tarix: ${parsed.date.toISOString()}` : null,
-  ].filter(Boolean);
+    fromHeader ? `From: ${fromHeader}` : null,
+    returnPathHeader ? `Return-Path: ${returnPathHeader}` : null,
+    replyToHeader ? `Reply-To: ${replyToHeader}` : null,
+    toHeader ? `To: ${toHeader}` : null,
+    `Subject: ${subjectHeader || '(Mövzu yoxdur)'}`,
+    dateHeader ? `Date: ${dateHeader}` : null,
+  ].filter((l): l is string => Boolean(l));
 
   const bodyText =
     (parsed.text || '').trim() ||
@@ -576,17 +744,30 @@ async function extractEml(
   let pageCount = 1;
   let unpackedCount = 0;
 
-  for (let i = 0; i < allAttachments.length && unpackedCount < 2; i++) {
+  for (let i = 0; i < allAttachments.length && unpackedCount < 3; i++) {
     const att = allAttachments[i];
     if (!Buffer.isBuffer(att.content) || att.content.length === 0) continue;
 
     const attName = att.filename || `attachment_${i + 1}`;
     const detected = detectBufferFormat(att.content, attName, att.contentType);
-    if (detected.kind !== 'pdf' && detected.kind !== 'docx' && detected.kind !== 'image') {
+    if (
+      detected.kind !== 'pdf' &&
+      detected.kind !== 'docx' &&
+      detected.kind !== 'image' &&
+      detected.kind !== 'text'
+    ) {
       continue;
     }
 
     unpackedCount += 1;
+    if (detected.kind === 'text') {
+      const attText = att.content.toString('utf8').replace(/^\uFEFF/, '').trim();
+      if (attText) {
+        textSections.push(`--- Əlavə: ${attName} ---\n${attText}`);
+      }
+      continue;
+    }
+
     const attExt =
       detected.kind === 'pdf'
         ? '.pdf'
@@ -596,7 +777,7 @@ async function extractEml(
     const attTmpPath = path.join(tmpDir, `eml_att_${i}${attExt}`);
     await fs.writeFile(attTmpPath, att.content);
 
-    const remainingImages = Math.max(0, 2 - visionImagePaths.length);
+    const remainingImages = Math.max(0, 3 - visionImagePaths.length);
     let attFrag: ExtractedFragment;
 
     if (detected.kind === 'pdf') {
@@ -635,6 +816,9 @@ async function extractEml(
 
     if (attFrag.extractedTextOriginal) {
       textSections.push(`--- Əlavə: ${attName} ---\n${attFrag.extractedTextOriginal}`);
+    }
+    if (attFrag.corruptWarningAz) {
+      textSections.push(`--- Əlavə (${attName}) xəbərdarlığı ---\n${attFrag.corruptWarningAz}`);
     }
     if (attFrag.visionImagePaths.length > 0) {
       visionImagePaths.push(...attFrag.visionImagePaths);
@@ -694,7 +878,7 @@ export async function extractDocumentFromBuffer(params: {
       originalFilename,
       storedFilePath,
       previewImagePath: null,
-      mimeType: params.mimeType || 'application/octet-stream',
+      mimeType: 'application/octet-stream',
       processingChannel: 'A',
       fileSha256,
       pageCount: 0,
@@ -739,9 +923,9 @@ export async function extractDocumentFromBuffer(params: {
     let attachments: string[] = [];
 
     if (detected.kind === 'pdf') {
-      fragment = await extractPdf(storedFilePath, docId, previewsDir, tmpDir, 0, 2);
+      fragment = await extractPdf(storedFilePath, docId, previewsDir, tmpDir, 0, 3);
     } else if (detected.kind === 'docx') {
-      fragment = await extractDocx(storedFilePath, docId, previewsDir, tmpDir, 0, 2);
+      fragment = await extractDocx(storedFilePath, docId, previewsDir, tmpDir, 0, 3);
     } else if (detected.kind === 'image') {
       fragment = await extractImage(storedFilePath, docId, previewsDir, 0);
     } else if (detected.kind === 'eml') {

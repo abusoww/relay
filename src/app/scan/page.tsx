@@ -17,6 +17,7 @@ import {
 
 interface ScanUploadResult {
   doc_id: string;
+  status?: string;
   status_az: string;
   detected_unit_az: string;
   sla_label_az: string;
@@ -98,7 +99,12 @@ function MobileScanContent() {
     setUploadError(null);
     try {
       const res = await fetch('/api/scan-token', { cache: 'no-store' });
-      const data = (await res.json()) as { token?: string; error?: string };
+      let data: { token?: string; error?: string };
+      try {
+        data = (await res.json()) as { token?: string; error?: string };
+      } catch {
+        throw new Error(`Server cavabı oxunmadı (${res.status})`);
+      }
       if (!res.ok || !data.token) {
         throw new Error(data.error || 'Token alına bilmədi');
       }
@@ -149,16 +155,22 @@ function MobileScanContent() {
         body: formData,
       });
 
-      const data = (await res.json()) as {
+      let data: {
         ok?: boolean;
         error?: string;
         doc_id?: string;
+        status?: string;
         status_az?: string;
         detected_unit_az?: string;
         sla_label_az?: string;
         signature_hint_az?: string;
         folder?: 'inbox' | 'sent' | 'quarantine' | 'spam';
       };
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error(`Server cavabı oxunmadı (${res.status})`);
+      }
 
       if (res.status === 401) {
         throw new Error(
@@ -177,6 +189,7 @@ function MobileScanContent() {
 
       const nextEntry: ScanUploadResult = {
         doc_id: data.doc_id || String(Date.now()),
+        status: data.status,
         status_az: data.status_az || 'Gələnlərə düşdü',
         detected_unit_az: data.detected_unit_az || 'Aidiyyəti bölmə',
         sla_label_az: data.sla_label_az || '15 iş günü',
@@ -435,32 +448,55 @@ function MobileScanContent() {
             ) : (
               <div className="space-y-2.5">
                 {recentUploads.map((item, idx) => {
-                  const isSuccessHighlight = idx === 0 && item.folder === 'inbox';
+                  const isManualReview = item.status === 'needs_manual_review';
                   const isAlertFolder =
                     item.folder === 'quarantine' || item.folder === 'spam';
+                  const isSuccessHighlight =
+                    idx === 0 &&
+                    !isManualReview &&
+                    (item.folder === 'inbox' || item.folder === 'sent');
                   return (
                     <div
                       key={`${item.doc_id}-${idx}`}
                       className={`rounded-xl p-3 border flex items-start gap-3 ${
-                        isSuccessHighlight
-                          ? 'bg-[#ECFDF5] border-[#86EFAC]'
-                          : isAlertFolder
-                            ? 'bg-rose-50/70 border-rose-200'
-                            : 'bg-white border-[#E5E7EB]'
+                        isManualReview
+                          ? 'bg-amber-50 border-amber-200'
+                          : isSuccessHighlight
+                            ? 'bg-[#ECFDF5] border-[#86EFAC]'
+                            : isAlertFolder
+                              ? 'bg-rose-50/70 border-rose-200'
+                              : 'bg-white border-[#E5E7EB]'
                       }`}
                     >
                       <div
                         className={`w-10 h-11 rounded-lg border flex items-center justify-center shrink-0 ${
-                          isSuccessHighlight
-                            ? 'bg-white border-emerald-200 text-emerald-600'
-                            : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#9CA3AF]'
+                          isManualReview
+                            ? 'bg-white border-amber-200 text-amber-600'
+                            : isSuccessHighlight
+                              ? 'bg-white border-emerald-200 text-emerald-600'
+                              : isAlertFolder
+                                ? 'bg-white border-rose-200 text-rose-600'
+                                : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#9CA3AF]'
                         }`}
                       >
-                        <FileText size={16} strokeWidth={1.75} />
+                        {isManualReview ? (
+                          <AlertTriangle size={16} strokeWidth={1.75} />
+                        ) : (
+                          <FileText size={16} strokeWidth={1.75} />
+                        )}
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        {isSuccessHighlight ? (
+                        {isManualReview ? (
+                          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-amber-900">
+                            <AlertTriangle
+                              size={14}
+                              strokeWidth={1.75}
+                              className="text-amber-600 shrink-0"
+                            />
+                            <span className="truncate">{item.status_az}</span>
+                          </div>
+                        ) : isSuccessHighlight ? (
                           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-800">
                             <CheckCircle2
                               size={14}
@@ -480,7 +516,7 @@ function MobileScanContent() {
                         </p>
 
                         <p className="text-[11px] text-[#6B7280] truncate">
-                          {isSuccessHighlight
+                          {isSuccessHighlight || isManualReview
                             ? `${item.signature_hint_az} · ${item.timeLabel}`
                             : `${item.status_az} · ${item.signature_hint_az} · ${item.timeLabel}`}
                         </p>

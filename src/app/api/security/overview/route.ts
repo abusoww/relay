@@ -6,6 +6,30 @@ import type { AuditLogRow, DocumentRow, FraudFlag } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
+function getFraudSourceLabelAz(d: DocumentRow): string {
+  const fn = (d.original_filename || '').toLowerCase();
+  const mime = (d.mime_type || '').toLowerCase();
+  if (d.processing_channel === 'B' || mime.startsWith('image/')) {
+    return 'Skan / Foto';
+  }
+  if (mime === 'message/rfc822' || fn.endsWith('.eml')) {
+    return 'E-poçt (.eml)';
+  }
+  if (mime === 'text/csv' || fn.endsWith('.csv')) {
+    return 'Cədvəl (.csv)';
+  }
+  if (mime.startsWith('text/plain') || (fn.endsWith('.txt') && mime !== 'application/pdf')) {
+    return 'Mətn (.txt)';
+  }
+  if (mime.includes('wordprocessingml') || fn.endsWith('.docx')) {
+    return 'Word (.docx)';
+  }
+  if (mime === 'application/pdf' || fn.endsWith('.pdf')) {
+    return 'PDF Sənəd';
+  }
+  return 'Rəqəmsal sənəd';
+}
+
 export async function GET() {
   try {
     const db = getDb();
@@ -50,20 +74,14 @@ export async function GET() {
           original_filename: d.original_filename,
           subject_title: d.subject_title || d.original_filename,
           folder: d.folder,
+          quarantine_released: d.quarantine_released === 1,
           mime_type: d.mime_type,
           processing_channel: d.processing_channel,
           signature_status: d.signature_status,
           fraud_risk_level: d.fraud_risk_level !== 'none' ? d.fraud_risk_level : primaryFlag?.severity || 'high',
           fraud_flags: flags,
           primary_flag: primaryFlag,
-          source_label_az:
-            d.processing_channel === 'B'
-              ? 'Skan / Foto'
-              : d.mime_type === 'message/rfc822'
-                ? 'E-poçt (.eml)'
-                : d.mime_type === 'application/pdf'
-                  ? 'PDF Sənəd'
-                  : 'Word (.docx)',
+          source_label_az: getFraudSourceLabelAz(d),
           created_at: d.created_at,
         };
       });
@@ -108,10 +126,23 @@ export async function GET() {
           d.processing_channel === 'A' &&
           d.pii_count > 0 &&
           d.special_category_m216 === 0 &&
+          d.folder !== 'quarantine' &&
           d.injection_detected === 0 &&
           d.fraud_risk_level === 'none' &&
+          d.ai_provider_tier !== 'blocked_m216' &&
+          d.ai_provider_tier !== 'quarantined' &&
           d.last_ai_payload_json
-      ) || docs.find((d) => d.last_ai_payload_json);
+      ) ||
+      docs.find(
+        (d) =>
+          d.special_category_m216 === 0 &&
+          d.folder !== 'quarantine' &&
+          d.injection_detected === 0 &&
+          d.fraud_risk_level === 'none' &&
+          d.ai_provider_tier !== 'blocked_m216' &&
+          d.ai_provider_tier !== 'quarantined' &&
+          d.last_ai_payload_json
+      );
 
     let lastAiPayload: Record<string, unknown> | null = null;
     if (lastPayloadDoc?.last_ai_payload_json) {

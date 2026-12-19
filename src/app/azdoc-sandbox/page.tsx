@@ -42,6 +42,8 @@ interface AzdocInboxItem {
   updated_at: string;
   subject_title: string;
   original_filename: string;
+  mime_type?: string;
+  is_co_executor?: boolean;
   file_sha256: string;
   processing_channel: 'A' | 'B';
   signature_status: string;
@@ -118,16 +120,31 @@ function getUnitBadgeMeta(unit: DepartmentRecord | undefined): {
 }
 
 function getIntegrityLabel(item: AzdocInboxItem): string {
+  const lower = (item.original_filename || '').toLowerCase();
+  const isScan =
+    item.processing_channel === 'B' ||
+    Boolean(item.mime_type?.startsWith('image/')) ||
+    /\.(png|jpe?g|webp|tiff?|bmp)$/i.test(lower);
+  const isPdf = !isScan && (item.mime_type === 'application/pdf' || lower.endsWith('.pdf'));
+  const formatLabel = isScan
+    ? 'Orijinal skan qorunur'
+    : isPdf
+      ? 'Orijinal PDF toxunulmazdır'
+      : 'Orijinal sənəd toxunulmazdır';
+
   if (item.signature_status === 'sima_valid') {
-    return 'SİMA imzalı · Orijinal PDF toxunulmazdır';
+    return `SİMA imzalı · ${formatLabel}`;
   }
   if (item.signature_status === 'asan_valid') {
-    return 'ASAN imzalı · Orijinal PDF toxunulmazdır';
+    return `ASAN imzalı · ${formatLabel}`;
   }
-  if (item.signature_status === 'handwritten_detected' || item.processing_channel === 'B') {
-    return 'Əlyazma imza · Orijinal skan qorunur';
+  if (item.signature_status === 'digital_valid') {
+    return `Rəqəmsal imzalı · ${formatLabel}`;
   }
-  return 'Orijinal sənəd toxunulmazdır';
+  if (item.signature_status === 'handwritten_detected') {
+    return `Əlyazma imza · ${formatLabel}`;
+  }
+  return formatLabel;
 }
 
 function getStageDisplay(item: AzdocInboxItem): { label: string; className: string } {
@@ -187,9 +204,12 @@ function AzdocSandboxContent() {
   const [debouncedQuery, setDebouncedQuery] = useState<string>('');
 
   const [data, setData] = useState<AzdocInboxResponse | null>(null);
+  const [loadedTab, setLoadedTab] = useState<'inbox' | 'completed'>('inbox');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [docViewMode, setDocViewMode] = useState<'text' | 'page'>('text');
+  const [pageImgErrorDocId, setPageImgErrorDocId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [switchingContext, setSwitchingContext] = useState<boolean>(false);
   const [updatingStatus, setUpdatingStatus] = useState<'in_progress' | 'completed' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -198,6 +218,14 @@ function AzdocSandboxContent() {
   const [unitFilter, setUnitFilter] = useState<string>('');
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledRef = useRef<boolean>(false);
+  const reqSeqRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   // Sync URL query updates if navigated via Link
   useEffect(() => {
@@ -239,6 +267,11 @@ function AzdocSandboxContent() {
       const activeTab = opts?.targetTab ?? tab;
       const useDocId = opts?.withDeepLink && !deepLinkHandledRef.current ? deepDocId : '';
 
+      const seq = ++reqSeqRef.current;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoading(true);
       setErrorMsg(null);
       try {
@@ -248,8 +281,12 @@ function AzdocSandboxContent() {
         if (debouncedQuery) params.set('q', debouncedQuery);
         if (useDocId) params.set('doc_id', useDocId);
 
-        const res = await fetch(`/api/azdoc/inbox?${params.toString()}`, { cache: 'no-store' });
+        const res = await fetch(`/api/azdoc/inbox?${params.toString()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const json = (await res.json()) as AzdocInboxResponse;
+        if (seq !== reqSeqRef.current) return;
         if (!res.ok) {
           throw new Error(json.error || 'AzDOC qutusu yüklənmədi');
         }
@@ -262,16 +299,21 @@ function AzdocSandboxContent() {
           compParams.set('doc_id', useDocId);
           const compRes = await fetch(`/api/azdoc/inbox?${compParams.toString()}`, {
             cache: 'no-store',
+            signal: controller.signal,
           });
+          if (seq !== reqSeqRef.current) return;
           if (compRes.ok) {
             const compJson = (await compRes.json()) as AzdocInboxResponse;
+            if (seq !== reqSeqRef.current) return;
             const foundComp = compJson.items.find((it) => it.doc_id === useDocId);
             if (foundComp) {
               deepLinkHandledRef.current = true;
               setTab('completed');
+              setLoadedTab('completed');
               setUnitId(compJson.unit.id);
               setData(compJson);
               setSelectedId(foundComp.id);
+              setSwitchingContext(false);
               setLoading(false);
               return;
             }
@@ -284,6 +326,8 @@ function AzdocSandboxContent() {
         }
 
         setData(json);
+        setLoadedTab(activeTab);
+        setSwitchingContext(false);
 
         setSelectedId((prev) => {
           if (useDocId) {
@@ -296,9 +340,16 @@ function AzdocSandboxContent() {
           return json.items[0]?.id ?? null;
         });
       } catch (err) {
+        if ((err as Error).name === 'AbortError' || seq !== reqSeqRef.current) {
+          return;
+        }
         setErrorMsg(err instanceof Error ? err.message : 'Xəta baş verdi');
+        setSwitchingContext(false);
       } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+          setSwitchingContext(false);
+        }
       }
     },
     [unitId, tab, debouncedQuery, deepDocId]
@@ -308,14 +359,28 @@ function AzdocSandboxContent() {
     loadInbox({ withDeepLink: Boolean(deepDocId) && !deepLinkHandledRef.current });
   }, [loadInbox, deepDocId]);
 
-  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const isContextTransitioning =
+    switchingContext ||
+    (loading &&
+      (!data ||
+        loadedTab !== tab ||
+        (data.unit?.id !== unitId && !(Boolean(deepDocId) && !deepLinkHandledRef.current))));
+
+  const items = useMemo(
+    () => (isContextTransitioning ? [] : data?.items ?? []),
+    [data?.items, isContextTransitioning]
+  );
   const selected = useMemo(
-    () => items.find((it) => it.id === selectedId) ?? items[0] ?? null,
-    [items, selectedId]
+    () =>
+      isContextTransitioning
+        ? null
+        : items.find((it) => it.id === selectedId) ?? items[0] ?? null,
+    [items, selectedId, isContextTransitioning]
   );
 
   useEffect(() => {
     setDocViewMode('text');
+    setPageImgErrorDocId(null);
   }, [selected?.id]);
 
   const departments = useMemo(() => data?.departments ?? [], [data?.departments]);
@@ -324,7 +389,7 @@ function AzdocSandboxContent() {
   const { activeUnitCount, emptyUnitCount } = useMemo(() => {
     let active = 0;
     for (const dept of departments) {
-      if ((unitCounts[dept.id]?.inbox ?? 0) > 0) {
+      if ((unitCounts[dept.id]?.total ?? 0) > 0) {
         active += 1;
       }
     }
@@ -336,31 +401,35 @@ function AzdocSandboxContent() {
 
   const filteredDepartments = useMemo(() => {
     const q = unitFilter.trim().toLowerCase();
-    if (!q) {
-      return [...departments].sort((a, b) => {
-        const countA = unitCounts[a.id]?.inbox ?? 0;
-        const countB = unitCounts[b.id]?.inbox ?? 0;
-        const hasA = countA > 0 ? 1 : 0;
-        const hasB = countB > 0 ? 1 : 0;
-        if (hasA !== hasB) return hasB - hasA;
-        if (countA !== countB) return countB - countA;
-        return a.name_az.localeCompare(b.name_az, 'az');
-      });
-    }
-    return departments.filter(
-      (d) => d.name_az.toLowerCase().includes(q) || d.id.toLowerCase().includes(q)
-    );
+    const base = q
+      ? departments.filter(
+          (d) => d.name_az.toLowerCase().includes(q) || d.id.toLowerCase().includes(q)
+        )
+      : [...departments];
+    return base.sort((a, b) => {
+      const inboxA = unitCounts[a.id]?.inbox ?? 0;
+      const inboxB = unitCounts[b.id]?.inbox ?? 0;
+      if (inboxA !== inboxB) return inboxB - inboxA;
+      const totalA = unitCounts[a.id]?.total ?? 0;
+      const totalB = unitCounts[b.id]?.total ?? 0;
+      if (totalA !== totalB) return totalB - totalA;
+      return a.name_az.localeCompare(b.name_az, 'az');
+    });
   }, [departments, unitFilter, unitCounts]);
 
   const handleSelectUnit = (newUnitId: string) => {
     deepLinkHandledRef.current = true;
-    setUnitId(newUnitId);
-    setSelectedId(null);
     setDropdownOpen(false);
     setUnitFilter('');
+    if (newUnitId === unitId) return;
+    setSwitchingContext(true);
+    setUnitId(newUnitId);
+    setSelectedId(null);
   };
 
   const handleTabChange = (nextTab: 'inbox' | 'completed') => {
+    if (nextTab === tab) return;
+    setSwitchingContext(true);
     setTab(nextTab);
     setSelectedId(null);
   };
@@ -387,8 +456,10 @@ function AzdocSandboxContent() {
     }
   };
 
-  const activeUnit = data?.unit;
-  const activeCounts = data?.active_counts ?? { inbox: 0, completed: 0, total: 0 };
+  const activeUnit =
+    departments.find((d) => d.id === unitId) ?? data?.unit;
+  const activeCounts =
+    unitCounts[unitId] ?? data?.active_counts ?? { inbox: 0, completed: 0, total: 0 };
   const badgeMeta = getUnitBadgeMeta(activeUnit);
 
   return (
@@ -463,7 +534,7 @@ function AzdocSandboxContent() {
                     </div>
                   ) : (
                     filteredDepartments.map((dept) => {
-                      const c = unitCounts[dept.id]?.inbox ?? 0;
+                      const counts = unitCounts[dept.id] ?? { inbox: 0, completed: 0, total: 0 };
                       const isSelected = dept.id === unitId;
                       return (
                         <button
@@ -477,15 +548,23 @@ function AzdocSandboxContent() {
                           }`}
                         >
                           <span className="truncate">{dept.name_az}</span>
-                          <span
-                            className={`text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                              c > 0
-                                ? 'bg-[#72B7EB]/20 text-[#72B7EB] font-semibold'
-                                : 'text-[#6B7280]'
-                            }`}
-                          >
-                            {c}
-                          </span>
+                          {counts.inbox > 0 ? (
+                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-[#72B7EB]/20 text-[#72B7EB] font-semibold">
+                              {counts.inbox}
+                            </span>
+                          ) : counts.total > 0 ? (
+                            <span
+                              title={`${counts.completed} tamamlanmış sənəd`}
+                              className="inline-flex items-center gap-0.5 text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold"
+                            >
+                              <span>{counts.total}</span>
+                              <Check size={10} strokeWidth={2.25} className="shrink-0" />
+                            </span>
+                          ) : (
+                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 text-[#6B7280]">
+                              0
+                            </span>
+                          )}
                         </button>
                       );
                     })
@@ -618,11 +697,13 @@ function AzdocSandboxContent() {
             <h2 className="text-[13px] font-semibold text-white">
               {tab === 'completed' ? 'Tamamlananlar' : 'Gələnlər qutusu'}
             </h2>
-            <span className="text-[12px] font-medium text-[#9CA3AF]">{items.length}</span>
+            <span className="text-[12px] font-medium text-[#9CA3AF]">
+              {isContextTransitioning ? '—' : items.length}
+            </span>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-            {loading && !data ? (
+            {isContextTransitioning ? (
               <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#6B7280] text-[12px]">
                 <Loader2 size={18} strokeWidth={1.75} className="animate-spin text-[#72B7EB]" />
                 <span>Yüklənir...</span>
@@ -692,6 +773,11 @@ function AzdocSandboxContent() {
                           Cavablandırıldı
                         </span>
                       )}
+                      {item.is_co_executor && (
+                        <span className="bg-violet-500/15 text-violet-300 border border-violet-500/30 text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                          Həmicraçı
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -708,7 +794,12 @@ function AzdocSandboxContent() {
             </div>
           )}
 
-          {!selected ? (
+          {isContextTransitioning ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-2.5 text-[#6B7280] p-8">
+              <Loader2 size={20} strokeWidth={1.75} className="animate-spin text-[#72B7EB]" />
+              <p className="text-[12.5px]">Bölmə sənədləri yüklənir...</p>
+            </div>
+          ) : !selected ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-[#6B7280] p-8">
               <div className="h-12 w-12 rounded-2xl bg-[#141519] border border-[#262933] flex items-center justify-center">
                 <FileText size={20} strokeWidth={1.75} />
@@ -726,10 +817,14 @@ function AzdocSandboxContent() {
                 <div className="flex items-center gap-2.5 shrink-0">
                   <button
                     type="button"
-                    disabled={updatingStatus !== null || selected.status === 'in_progress'}
+                    disabled={
+                      updatingStatus !== null ||
+                      selected.status === 'in_progress' ||
+                      selected.status === 'completed'
+                    }
                     onClick={() => handleUpdateStatus('in_progress')}
                     className={`text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
-                      selected.status === 'in_progress'
+                      selected.status === 'in_progress' || selected.status === 'completed'
                         ? 'bg-[#1B1D23] border border-[#262933] text-[#6B7280] cursor-default'
                         : 'bg-[#72B7EB] hover:bg-[#5CA8E4] border border-transparent disabled:opacity-50 text-[#0E0F12]'
                     }`}
@@ -819,38 +914,49 @@ function AzdocSandboxContent() {
 
                     <div className="bg-white text-[#111827] rounded-xl p-7 shadow-xl min-h-[340px]">
                       {docViewMode === 'page' ? (
-                        selected.processing_channel === 'B' ||
-                        selected.preview_image_path ||
-                        selected.original_filename.toLowerCase().endsWith('.pdf') ? (
-                          <img
-                            src={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?page_img=1`}
-                            alt={selected.original_filename}
-                            className="w-full max-h-[460px] object-contain rounded-lg border border-gray-200 bg-gray-50"
-                          />
-                        ) : (
-                          <>
-                            <div className="mb-6 pb-4 border-b border-gray-200 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="h-8 w-8 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-600 shrink-0">
-                                  <FileText size={15} strokeWidth={1.75} />
+                        (() => {
+                          const lowerFilename = selected.original_filename.toLowerCase();
+                          const supportsPageImg =
+                            pageImgErrorDocId !== selected.doc_id &&
+                            (selected.processing_channel === 'B' ||
+                              Boolean(selected.preview_image_path) ||
+                              ((selected.mime_type === 'application/pdf' ||
+                                lowerFilename.endsWith('.pdf')) &&
+                                !lowerFilename.endsWith('.docx') &&
+                                !lowerFilename.endsWith('.eml')));
+
+                          return supportsPageImg ? (
+                            <img
+                              src={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?page_img=1`}
+                              alt={selected.original_filename}
+                              onError={() => setPageImgErrorDocId(selected.doc_id)}
+                              className="w-full max-h-[460px] object-contain rounded-lg border border-gray-200 bg-gray-50"
+                            />
+                          ) : (
+                            <>
+                              <div className="mb-6 pb-4 border-b border-gray-200 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="h-8 w-8 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-600 shrink-0">
+                                    <FileText size={15} strokeWidth={1.75} />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-500">
+                                      Orijinal Fayl
+                                    </p>
+                                    <p className="text-[13px] font-semibold text-gray-900 truncate">
+                                      {selected.original_filename}
+                                    </p>
+                                  </div>
                                 </div>
-                                <div className="min-w-0">
-                                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-500">
-                                    Orijinal Fayl
-                                  </p>
-                                  <p className="text-[13px] font-semibold text-gray-900 truncate">
-                                    {selected.original_filename}
-                                  </p>
-                                </div>
+                                <span className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[11px] font-mono text-gray-600 whitespace-nowrap shrink-0">
+                                  {selected.original_filename.split('.').pop()?.toUpperCase() ||
+                                    'FAYL'}
+                                </span>
                               </div>
-                              <span className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[11px] font-mono text-gray-600 whitespace-nowrap shrink-0">
-                                {selected.original_filename.split('.').pop()?.toUpperCase() ||
-                                  'FAYL'}
-                              </span>
-                            </div>
-                            {renderA4DocumentBody(selected.extracted_text_original)}
-                          </>
-                        )
+                              {renderA4DocumentBody(selected.extracted_text_original)}
+                            </>
+                          );
+                        })()
                       ) : (
                         renderA4DocumentBody(selected.extracted_text_original)
                       )}

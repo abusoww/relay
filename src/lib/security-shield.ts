@@ -55,6 +55,9 @@ const STATIC_ALLOWLIST_TERMS: string[] = [
   '998-IIIQ',
   'VM-4183',
   'info@bsu.edu.az',
+  'Zahid Xəlilov',
+  'Z. Xəlilov',
+  'Akademik Zahid Xəlilov',
 ];
 
 function buildUnitAllowlistPatterns(): RegExp[] {
@@ -238,6 +241,46 @@ const NON_NAME_CAPITALIZED_WORDS = new Set([
   'Ünvan',
   'Telefon',
   'Email',
+  'Nazirliyi',
+  'Nazirlik',
+  'Komitəsi',
+  'Agentliyi',
+  'İdarəsi',
+  'Akademiyası',
+  'İnstitutu',
+  'Təhsil',
+  'Elm',
+  'Sektoru',
+  'Sektoruna',
+  'Bölməsi',
+  'Şəhərciyi',
+  'Məktəbi',
+  'İmtahan',
+  'Semestr',
+  'Fakültə',
+  'Kafedra',
+  'Bölmə',
+  'Qrup',
+  'Kurs',
+  'Məsələ',
+  'Sənəd',
+  'Nömrə',
+  'Qiymət',
+  'Cavab',
+  'Qərar',
+  'Tədris',
+  'Akademik',
+  'Məxfi',
+  'Xahiş',
+  'Bununla',
+  'Hazırda',
+  'Əlaqə',
+  'Əlavə',
+  'İnkişaf',
+  'Qəbulu',
+  'Klubu',
+  'Elmi',
+  'Cəmiyyəti',
 ]);
 
 const PII_CATEGORY_LABELS: Record<PiiVaultItem['category'], string> = {
@@ -331,7 +374,7 @@ export function maskPiiLocal(text: string): {
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
 
     const anchoredFinRe =
-      /(?:FİN|FIN|fərdi\s+identifikasiya(?:\s+kodu|\s+nömrəsi)?)[\s:№#-]*([A-Z0-9]{7})\b/gi;
+      /(?:(?:FİN|FIN)(?:\s+(?:kod(?:u|unuz)?|nömrə(?:si)?))?|fərdi\s+identifikasiya(?:\s+(?:kod(?:u)?|nömrə(?:si)?))?)[\s:№#-]+([A-Z0-9]{7})(?![A-Z0-9])/giu;
     let m: RegExpExecArray | null;
     while ((m = anchoredFinRe.exec(working)) !== null) {
       const code = m[1];
@@ -351,14 +394,13 @@ export function maskPiiLocal(text: string): {
       const start = m.index;
       const end = start + code.length;
       if (overlapsRange(start, end, protectedRanges)) continue;
-      // Avoid matching pieces of hyphenated/slashed statutory or doc codes (e.g. VM-4183, 1308-IVQ, AZE1234567)
+      // Avoid matching pieces of hyphenated/slashed statutory or doc codes (e.g. VM-4183, 1308-IVQ, AZE-12345678)
       const prevChar = start > 0 ? working[start - 1] : '';
       const nextChar = end < working.length ? working[end] : '';
       if (prevChar === '-' || nextChar === '-' || prevChar === '/' || nextChar === '/') continue;
-      // Avoid matching inside IBAN or longer alphanumeric string
+      // Avoid matching inside IBAN or longer alphanumeric string (e.g. AZE12345678, AA1234567)
       if (/[A-Za-z0-9]/.test(prevChar) || /[A-Za-z0-9]/.test(nextChar)) continue;
-      // Avoid matching if it looks like an ID serial prefix (AZE/AA) or preceded by @
-      if (/^(?:AZE|AA)/.test(code) || prevChar === '@') continue;
+      if (prevChar === '@') continue;
       if (replacements.some((r) => start < r.end && end > r.start)) continue;
       replacements.push({ start, end, replacement: allocToken('FIN', code) });
     }
@@ -366,11 +408,12 @@ export function maskPiiLocal(text: string): {
     applyReplacements(replacements);
   }
 
-  // 2. ID/Passport (SV)
+  // 2. ID/Passport/Residence Permit (SV)
   {
     const protectedRanges = getProtectedRanges(working);
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
-    const svRe = /\b(?:AZE|AA)\s?\d{7,8}\b/g;
+    const svRe =
+      /(?<![\p{L}\p{N}_])(?:AZE|AA|MY[İIıi]|DY[İIıi])(?:[\s-]+(?:№|No\.?)?\s*|\s*(?:№|No\.?)\s*)?\d{7,8}(?![\p{L}\p{N}_])/giu;
     let m: RegExpExecArray | null;
     while ((m = svRe.exec(working)) !== null) {
       const start = m.index;
@@ -385,7 +428,8 @@ export function maskPiiLocal(text: string): {
   {
     const protectedRanges = getProtectedRanges(working);
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
-    const telRe = /(?:\+?994|0)\s?(?:50|51|55|70|77|99|10|12)[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)/g;
+    const telRe =
+      /(?:(?:\+?994)[\s-]*(?:\(?0?(?:10|12|50|51|55|60|70|77|99)\)?)|(?:\(0(?:10|12|50|51|55|60|70|77|99)\)|0(?:10|12|50|51|55|60|70|77|99)))[\s-]*\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)/g;
     let m: RegExpExecArray | null;
     while ((m = telRe.exec(working)) !== null) {
       const start = m.index;
@@ -418,7 +462,8 @@ export function maskPiiLocal(text: string): {
   {
     const protectedRanges = getProtectedRanges(working);
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
-    const bankRe = /\bAZ\d{2}[A-Z]{4}[A-Z0-9]{16,24}\b|\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g;
+    const bankRe =
+      /\bAZ\d{2}(?:\s?[A-Z0-9]){24}\b|\bAZ\d{2}[A-Z]{4}[A-Z0-9]{16,24}\b|\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g;
     let m: RegExpExecArray | null;
     while ((m = bankRe.exec(working)) !== null) {
       const start = m.index;
@@ -433,44 +478,104 @@ export function maskPiiLocal(text: string): {
   {
     const protectedRanges = getProtectedRanges(working);
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
-    const dobRe = /(?:doğum\s+tarixi|təvəllüd)[\s:]*(\d{2}[./-]\d{2}[./-]\d{4})/gi;
+    const dobPrefixRe = /(?:doğum\s+tarixi|təvəllüd(?:ü)?)[\s:]+(\d{2}[./-]\d{2}[./-]\d{4})/giu;
+    const dobSuffixRe = /(\d{2}[./-]\d{2}[./-]\d{4})(?:-c[ıiuü]\s+il)?\s+təvəllüdlü/giu;
     let m: RegExpExecArray | null;
-    while ((m = dobRe.exec(working)) !== null) {
+    while ((m = dobPrefixRe.exec(working)) !== null) {
       const dateVal = m[1];
       const start = m.index + m[0].lastIndexOf(dateVal);
       const end = start + dateVal.length;
       if (overlapsRange(start, end, protectedRanges)) continue;
       replacements.push({ start, end, replacement: allocToken('DOGUM', dateVal) });
     }
+    while ((m = dobSuffixRe.exec(working)) !== null) {
+      const dateVal = m[1];
+      const start = m.index;
+      const end = start + dateVal.length;
+      if (overlapsRange(start, end, protectedRanges)) continue;
+      if (replacements.some((r) => start < r.end && end > r.start)) continue;
+      replacements.push({ start, end, replacement: allocToken('DOGUM', dateVal) });
+    }
     applyReplacements(replacements);
   }
 
-  // 7. Address (UNVAN)
+  // 7. Address (UNVAN): labelled + unlabelled AZ street addresses (excluding BDU's Zahid Xəlilov)
   {
     const protectedRanges = getProtectedRanges(working);
     const replacements: Array<{ start: number; end: number; replacement: string }> = [];
-    const addrRe = /(?:Ünvan|Yaşayış\s+ünvanı)\s*:\s*([^\n)\[]{6,100})/gi;
+    const nextFieldRe =
+      /,?\s*(?:IBAN|FİN|FIN|Tel(?:efon)?|Əlaqə|E-?poçt|E-?mail|Ş\/V|Doğum\s+tarixi|Təvəllüd)(?![\p{L}\p{N}_])/iu;
+
+    const cleanAddressCandidate = (raw: string): string => {
+      let cleaned = raw.replace(/\s+$/, '');
+      const cutIdx = cleaned.search(nextFieldRe);
+      if (cutIdx > 0) {
+        cleaned = cleaned.slice(0, cutIdx).replace(/[,\s;]+$/, '');
+      }
+      const openParens = (cleaned.match(/\(/g) ?? []).length;
+      const closeParens = (cleaned.match(/\)/g) ?? []).length;
+      if (closeParens > openParens && cleaned.endsWith(')')) {
+        cleaned = cleaned.slice(0, -1).replace(/[,\s;]+$/, '');
+      }
+      return cleaned.replace(/[,\s;]+$/, '');
+    };
+
+    const addrRe =
+      /(?:Ünvan(?:ım)?|Yaşayış\s+ünvanı|Qeydiyyat\s+ünvanı)\s*:\s*([^\n\[]{6,120})/giu;
     let m: RegExpExecArray | null;
     while ((m = addrRe.exec(working)) !== null) {
-      let rawAddr = m[1].replace(/\s+$/, '');
-      const nextFieldCut = rawAddr.search(
-        /,?\s*(?:IBAN|FİN|FIN|Tel(?:efon)?|E-?poçt|E-?mail|Ş\/V|Doğum\s+tarixi|Təvəllüd)\b/i
-      );
-      if (nextFieldCut > 0) {
-        rawAddr = rawAddr.slice(0, nextFieldCut).replace(/[,\s]+$/, '');
-      }
+      const rawAddr = cleanAddressCandidate(m[1]);
       if (rawAddr.length < 6) continue;
+      if (/(?:zahid|z\.)\s+xəlilov/i.test(normalizeAzLower(rawAddr))) continue;
       const start = m.index + m[0].indexOf(m[1]);
       const end = start + rawAddr.length;
       if (overlapsRange(start, end, protectedRanges)) continue;
       replacements.push({ start, end, replacement: allocToken('UNVAN', rawAddr) });
     }
+
+    const unlabelledAddrRe =
+      /(?<![\p{L}\p{N}_])(?:Bakı|Gəncə|Sumqayıt|Naxçıvan)\s+(?:şəhəri|ş\.)[^\n\[]{6,85}(?:küç(?:əsi|\.)?|pr\.|prospekt(?:i)?|mənzil|mkr\.?|mikrorayon|ev(?:\s*\d+)?)(?:[^\n\[]{0,30})?/giu;
+    while ((m = unlabelledAddrRe.exec(working)) !== null) {
+      const rawAddr = cleanAddressCandidate(m[0]);
+      if (rawAddr.length < 10) continue;
+      if (/(?:zahid|z\.)\s+xəlilov/i.test(normalizeAzLower(rawAddr))) continue;
+      const start = m.index;
+      const end = start + rawAddr.length;
+      if (overlapsRange(start, end, protectedRanges)) continue;
+      if (replacements.some((r) => start < r.end && end > r.start)) continue;
+      replacements.push({ start, end, replacement: allocToken('UNVAN', rawAddr) });
+    }
+
     applyReplacements(replacements);
   }
 
-  // 8. AZ Full Names & Patronymics (AD)
+  // 8. AZ Full Names, Patronymics, Abbreviated Names & Explicit Name-Change First Names (AD)
   {
     const matchedAdRecords: Array<{ token: string; rawValue: string }> = [];
+    const azCap = '[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+';
+    const patSuffix = '(?:oğl(?:u(?:n(?:un|a|dan|u))?)|qız(?:ı(?:n(?:ın|a|dan|ı))?))';
+    const patWordExactRe = new RegExp(`^${patSuffix}$`);
+
+    const isRectorAddresseeContext = (idx: number): boolean => {
+      const lineStart = working.lastIndexOf('\n', Math.max(0, idx - 1)) + 1;
+      const beforeLine = working.slice(Math.max(lineStart, idx - 72), idx);
+      const beforeNorm = normalizeAzLower(beforeLine);
+      if (
+        /rektoru(?:,)?\s*(?:hörmətli\s*)?(?:professor\s*)?(?:cənab\s*)?(?:xanım\s*)?$/.test(
+          beforeNorm
+        )
+      ) {
+        return true;
+      }
+      if (
+        /rektoru(?:,)?\s*(?:hörmətli\s*)?(?:professor\s*)?(?:cənab\s*)?(?:xanım\s*)?(?:[a-zəöüığçş]+\.?\s+){1,3}$/.test(
+          beforeNorm
+        )
+      ) {
+        return true;
+      }
+      return false;
+    };
 
     const recordAd = (rawName: string): string => {
       const token = allocToken('AD', rawName);
@@ -487,7 +592,7 @@ export function maskPiiLocal(text: string): {
 
       for (const rec of matchedAdRecords) {
         const rawWords = rec.rawValue.split(/\s+/).filter(Boolean);
-        const pqIdx = rawWords.findIndex((w) => w === 'oğlu' || w === 'qızı');
+        const pqIdx = rawWords.findIndex((w) => patWordExactRe.test(w));
         let surname: string;
         let given: string;
         let patronymic: string | null = null;
@@ -499,7 +604,7 @@ export function maskPiiLocal(text: string): {
           surname = rawWords[pqIdx + 1];
         } else {
           // Order: "Soyad Ad Ata oğlu/qızı" (e.g. "Əliyev Murad Rəşad oğlu")
-          const words = rawWords.filter((w) => w !== 'oğlu' && w !== 'qızı');
+          const words = rawWords.filter((w) => !patWordExactRe.test(w));
           if (words.length < 2) continue;
           surname = words[0];
           given = words[1];
@@ -533,6 +638,7 @@ export function maskPiiLocal(text: string): {
             const start = vm.index;
             const end = start + vm[0].length;
             if (overlapsRange(start, end, protectedRanges)) continue;
+            if (isRectorAddresseeContext(start)) continue;
             if (replacements.some((r) => start < r.end && end > r.start)) continue;
             replacements.push({ start, end, replacement: rec.token });
           }
@@ -542,40 +648,38 @@ export function maskPiiLocal(text: string): {
       applyReplacements(replacements);
     };
 
-    // 8a. Anchor patterns & full patronymic patterns
+    // 8a. Anchor patterns & full patronymic patterns (including inflected oğlu/qızı forms)
     {
       const protectedRanges = getProtectedRanges(working);
       const replacements: Array<{ start: number; end: number; replacement: string }> = [];
 
-      // 8a.1 Patronymic patterns (BOTH orders: "Soyad Ad Ata oğlu/qızı" AND "Ad Ata oğlu/qızı Soyad")
-      // Note: use AZ_WORD_BOUNDARY_END instead of ASCII \b because Azerbaijani 'ı' in 'qızı' is non-ASCII!
-      const azCap = '[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+';
       const patronymicSurnameFirstRe = new RegExp(
-        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+${azCap}[ \\t]+(?:oğlu|qızı)${AZ_WORD_BOUNDARY_END}`,
+        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+${azCap}[ \\t]+${patSuffix}${AZ_WORD_BOUNDARY_END}`,
         'g'
       );
       const patronymicGivenFirstRe = new RegExp(
-        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+(?:oğlu|qızı)[ \\t]+${azCap}${AZ_WORD_BOUNDARY_END}`,
+        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+${patSuffix}[ \\t]+${azCap}${AZ_WORD_BOUNDARY_END}`,
         'g'
       );
-      const isRectorAddresseeContext = (idx: number): boolean => {
-        const before = working.slice(Math.max(0, idx - 32), idx).toLowerCase();
-        return /rektoru\s*(?:xanım\s*)?(?:hörmətli\s*)?$/.test(before);
-      };
 
       const anchorNameRe = new RegExp(
-        `(?:tələbəsi|müəllimi|əməkdaşı|məzunu|doktoru|vətəndaş|ərizəçi|From:|İmza:)[ \\t]+(${azCap}(?:[ \\t]+${azCap}){1,3}(?:[ \\t]+(?:oğlu|qızı)(?:[ \\t]+${azCap})?)?)${AZ_WORD_BOUNDARY_END}`,
+        `${AZ_WORD_BOUNDARY_START}(?:tələbəsi|müəllimi|əməkdaşı|məzunu|doktoru|[Vv]ətəndaş:?|[Əə]rizəçi:?|[Tt]ələbə:?|[Mm]üəllim:?|[Kk]imdən:|[Gg]öndərən:|[Mm]üraciətçi:|S\\.A\\.A\\.?:|From:|İmza:)[ \\t]+(${azCap}(?:[ \\t]+${azCap}){1,3}(?:[ \\t]+${patSuffix}(?:[ \\t]+${azCap})?)?)${AZ_WORD_BOUNDARY_END}`,
         'g'
       );
       let m: RegExpExecArray | null;
       while ((m = anchorNameRe.exec(working)) !== null) {
-        const candidate = m[1].trim();
+        let candidate = m[1].trim();
         const start = m.index + m[0].indexOf(m[1]);
+        const words = candidate.split(/\s+/);
+        while (words.length > 0 && NON_NAME_CAPITALIZED_WORDS.has(words[words.length - 1])) {
+          words.pop();
+        }
+        if (words.length < 2) continue;
+        if (words.some((w) => NON_NAME_CAPITALIZED_WORDS.has(w))) continue;
+        candidate = words.join(' ');
         const end = start + candidate.length;
         if (overlapsRange(start, end, protectedRanges)) continue;
         if (isRectorAddresseeContext(start)) continue;
-        const words = candidate.split(/\s+/);
-        if (words.every((w) => NON_NAME_CAPITALIZED_WORDS.has(w))) continue;
         replacements.push({ start, end, replacement: recordAd(candidate) });
       }
 
@@ -597,14 +701,14 @@ export function maskPiiLocal(text: string): {
     // Replace abbreviated signatures (e.g. "Əliyev M.R.") before standalone surname matching
     replaceAbbreviatedVariants();
 
-    // 8b. Inflected / ASCII AZ surnames outside allowlist
+    // 8b. Inflected / ASCII AZ surnames outside allowlist & rector addressee context
     {
       const protectedRanges = getProtectedRanges(working);
       const replacements: Array<{ start: number; end: number; replacement: string }> = [];
       const surnameCore =
-        '(?:Əli|Məmməd|Həsən|Hüseyn|Qul|Ağa|Bab|Kərim|Rəhim|Nəsib|Cəlil|Mehdi|Fətəli|Qafar|Aydın|Əhməd|Eliy|Memmed|Hesen|Huseyn)(?:ov|ova|yev|yeva|zadə|li|lı)(?:un|ın|in|ün|a|ə|dan|dən|nin|nın|ya|yə|ı|i)?';
+        '(?:Əli|Məmməd|Həsən|Hüseyn|Quli|Qulu|Ağa|Baba|Kərim|Rəhim|Nəsib|Cəlil|Mehdi|Fətəli|Qafar|Aydın|Əhməd|Eli|Memmed|Hesen|Huseyn)(?:ov|ova|yev|yeva|zadə|li|lı)(?:un|ın|in|ün|a|ə|dan|dən|nin|nın|ya|yə|ı|i)?';
       const surnameRe = new RegExp(
-        `${AZ_WORD_BOUNDARY_START}(${surnameCore})(?:[ \\t]+([A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+)(?:[ \\t]+([A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+))?(?:[ \\t]+(oğlu|qızı))?)?${AZ_WORD_BOUNDARY_END}`,
+        `${AZ_WORD_BOUNDARY_START}(${surnameCore})(?:[ \\t]+(${azCap})(?:[ \\t]+(${azCap}))?(?:[ \\t]+(${patSuffix}))?)?${AZ_WORD_BOUNDARY_END}`,
         'g'
       );
 
@@ -614,12 +718,13 @@ export function maskPiiLocal(text: string): {
         const surnameOnly = m[1];
         const surnameEnd = surnameStart + surnameOnly.length;
         if (overlapsRange(surnameStart, surnameEnd, protectedRanges)) continue;
+        if (isRectorAddresseeContext(surnameStart)) continue;
 
         let fullEnd = surnameEnd;
         const candidateParts = [surnameOnly];
         const optionalWords = [m[2], m[3], m[4]].filter((x): x is string => Boolean(x));
         for (const w of optionalWords) {
-          if (w !== 'oğlu' && w !== 'qızı' && NON_NAME_CAPITALIZED_WORDS.has(w)) {
+          if (!patWordExactRe.test(w) && NON_NAME_CAPITALIZED_WORDS.has(w)) {
             break;
           }
           const nextIdx = working.indexOf(w, fullEnd);
@@ -643,6 +748,73 @@ export function maskPiiLocal(text: string): {
 
     // 8c. Run abbreviated signature variants again for any full names matched in 8b
     replaceAbbreviatedVariants();
+
+    // 8d. Standalone abbreviated names (e.g. "Qasımov T.Ə.", "A.M. Qəhrəmanova", "N. Abuşov")
+    {
+      const protectedRanges = getProtectedRanges(working);
+      const replacements: Array<{ start: number; end: number; replacement: string }> = [];
+      const abbrSurnameFirstRe = new RegExp(
+        `${AZ_WORD_BOUNDARY_START}(${azCap})[ \\t]+[A-ZƏÖÜİĞÇŞ]\\.[ \\t]*(?:[A-ZƏÖÜİĞÇŞ]\\.)?${AZ_WORD_BOUNDARY_END}`,
+        'g'
+      );
+      const abbrInitialsFirstRe = new RegExp(
+        `${AZ_WORD_BOUNDARY_START}[A-ZƏÖÜİĞÇŞ]\\.[ \\t]*(?:[A-ZƏÖÜİĞÇŞ]\\.)?[ \\t]*(${azCap})${AZ_WORD_BOUNDARY_END}`,
+        'g'
+      );
+
+      let m: RegExpExecArray | null;
+      for (const aRe of [abbrSurnameFirstRe, abbrInitialsFirstRe]) {
+        while ((m = aRe.exec(working)) !== null) {
+          const full = m[0].trim();
+          const nameWord = m[1];
+          const start = m.index;
+          const end = start + full.length;
+          if (NON_NAME_CAPITALIZED_WORDS.has(nameWord)) continue;
+          if (overlapsRange(start, end, protectedRanges)) continue;
+          if (isRectorAddresseeContext(start)) continue;
+          if (replacements.some((r) => start < r.end && end > r.start)) continue;
+          replacements.push({ start, end, replacement: recordAd(full) });
+        }
+      }
+
+      applyReplacements(replacements);
+    }
+
+    // 8e. Explicit name-change first names (e.g. "əvvəlki adım Tükəzban ... rəsmi olaraq Eliza ilə əvəz")
+    {
+      const protectedRanges = getProtectedRanges(working);
+      const replacements: Array<{ start: number; end: number; replacement: string }> = [];
+      const nameChangePatterns = [
+        new RegExp(
+          `(?:[Əə]vvəlki|[Kk]öhnə|[Hh]azırk[ıi]|[Yy]eni)\\s+ad(?:ım|ı|ının)?[ \\t]+(${azCap})${AZ_WORD_BOUNDARY_END}`,
+          'g'
+        ),
+        new RegExp(
+          `[Rr]əsmi\\s+olaraq[ \\t]+(${azCap})[ \\t]+ilə\\s+əvəz`,
+          'g'
+        ),
+        new RegExp(
+          `ad(?:ım|ı)[ \\t]+(?:rəsmi\\s+olaraq\\s+)?(${azCap})[ \\t]+(?:adı\\s+ilə|olaraq|ilə\\s+əvəz)`,
+          'g'
+        ),
+      ];
+
+      let m: RegExpExecArray | null;
+      for (const ncRe of nameChangePatterns) {
+        while ((m = ncRe.exec(working)) !== null) {
+          const name = m[1];
+          if (!name || NON_NAME_CAPITALIZED_WORDS.has(name)) continue;
+          const start = m.index + m[0].indexOf(name);
+          const end = start + name.length;
+          if (overlapsRange(start, end, protectedRanges)) continue;
+          if (isRectorAddresseeContext(start)) continue;
+          if (replacements.some((r) => start < r.end && end > r.start)) continue;
+          replacements.push({ start, end, replacement: recordAd(name) });
+        }
+      }
+
+      applyReplacements(replacements);
+    }
   }
 
   const finHmac = firstFin
@@ -667,45 +839,50 @@ export function maskPiiLocal(text: string): {
 }
 
 const M216_ALLOWLIST_STRIP_PATTERNS: RegExp[] = [
-  /sosial\s+elmlər\s+və\s+psixologiya\s+fakültə\w*/g,
-  /psixologiya\s+(?:fakültə|kafedra|ixtisas|bölüm|üzrə)\w*/g,
-  /["«„'][^"»”'\n]{0,80}psixoloji[^"»”'\n]{0,80}["»”']\s*fənn\w*/g,
-  /genderin\s+psixoloji\s+problemlər\w*/g,
-  /psixoloji\s+problemlər\w*\s*["»”']?\s*fənn\w*/g,
-  /fənn\w*\s+tədris\s+olunur/g,
-  /(?:açıq|interaktiv)\s+dərs\w*/g,
-  /eksperimental\s+onkoloji\s+cərrahiyyə\s+mərkəz\w*/g,
-  /onkoloji\s+(?:cərrahiyyə\s+)?(?:mərkəz|institut|tədqiqat|kafedra|şöbə)\w*/g,
-  /biotibbi\s+tədqiqatlar\s+və\s+texnologiyalar\s+mərkəz\w*/g,
-  /tibb\s+fakültə\w*/g,
-  /universitet\w*\s+xəstəxana\w*/g,
+  /sosial\s+elmlər\s+və\s+psixologiya\s+fakültə[\p{L}\p{N}_]*/giu,
+  /psixologiya\s+(?:fakültə|kafedra|ixtisas|bölüm|üzrə)[\p{L}\p{N}_]*/giu,
+  /["«„'][^"»”'\n]{0,80}psixoloji[^"»”'\n]{0,80}["»”']\s*fənn[\p{L}\p{N}_]*/giu,
+  /genderin\s+psixoloji\s+problemlər[\p{L}\p{N}_]*/giu,
+  /psixoloji\s+problemlər[\p{L}\p{N}_]*\s*["»”']?\s*fənn[\p{L}\p{N}_]*/giu,
+  /fənn[\p{L}\p{N}_]*\s+tədris\s+olunur/giu,
+  /(?:açıq|interaktiv)\s+dərs[\p{L}\p{N}_]*/giu,
+  /eksperimental\s+onkoloji\s+cərrahiyyə\s+mərkəz[\p{L}\p{N}_]*/giu,
+  /onkoloji\s+(?:cərrahiyyə\s+)?(?:mərkəz|institut|tədqiqat|kafedra|şöbə)[\p{L}\p{N}_]*/giu,
+  /biotibbi\s+tədqiqatlar\s+və\s+texnologiyalar\s+mərkəz[\p{L}\p{N}_]*/giu,
+  /tibb\s+fakültə[\p{L}\p{N}_]*/giu,
+  /universitet[\p{L}\p{N}_]*\s+xəstəxana[\p{L}\p{N}_]*/giu,
 ];
 
 const M216_CLINICAL_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'tibbi arayış', regex: /tibbi[\s-]*arayış\w*/g },
-  { label: 'tibbi-psixoloji', regex: /tibbi[\s-]*psixoloji\w*/g },
-  { label: 'diaqnoz', regex: /\bdiaqnoz\w*/g },
-  { label: 'xəstəlik tarixçəsi', regex: /xəstəlik\s+tarixçə\w*/g },
-  { label: 'xəstəxana', regex: /\bxəstəxana\w*/g },
-  { label: 'stasionar müalicə', regex: /stasionar\s+müalicə\w*/g },
-  { label: 'cərrahi əməliyyat', regex: /cərrahi\s+əməliyyat\w*/g },
-  { label: 'onkoloji', regex: /\bonkoloji\w*/g },
-  { label: 'epilepsiya', regex: /\bepilepsiya\w*/g },
-  { label: 'ağır xəstə', regex: /ağır\s+xəstə\w*/g },
-  { label: 'səhhət ilə bağlı', regex: /səhhət(?:im|i)\s+ilə\s+bağlı/g },
+  { label: 'tibbi arayış', regex: /(?<![\p{L}\p{N}_])tibbi[\s-]*arayış[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'tibbi-psixoloji', regex: /(?<![\p{L}\p{N}_])tibbi[\s-]*psixoloji[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'diaqnoz', regex: /(?<![\p{L}\p{N}_])diaqnoz[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'xəstəlik tarixçəsi', regex: /(?<![\p{L}\p{N}_])xəstəlik\s+tarixçə[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'xəstəxana', regex: /(?<![\p{L}\p{N}_])xəstəxana[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'stasionar müalicə', regex: /(?<![\p{L}\p{N}_])stasionar\s+müalicə[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'cərrahi əməliyyat', regex: /(?<![\p{L}\p{N}_])cərrahi\s+əməliyyat[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'onkoloji', regex: /(?<![\p{L}\p{N}_])onkoloji[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'epilepsiya', regex: /(?<![\p{L}\p{N}_])epilepsiya[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'ağır xəstə', regex: /(?<![\p{L}\p{N}_])ağır\s+xəstə[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'səhhət ilə bağlı', regex: /(?<![\p{L}\p{N}_])səhhət(?:im|i)\s+ilə\s+bağlı(?![\p{L}\p{N}_])/giu },
   {
     label: 'psixoloji yardım/dəstək',
-    regex: /psixoloji\s+(?:yardım|dəstək|vəziyyət|gərginlik|sarsıntı|problemim|travma|müayinə)\w*/g,
+    regex:
+      /(?<![\p{L}\p{N}_])psixoloji\s+(?:yardım|dəstək|vəziyyət|gərginlik|sarsıntı|problemim|travma|müayinə)[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu,
   },
   {
     label: 'psixoloqa müraciət',
-    regex: /psixoloq(?:a|un)?\s+(?:müraciət|qəbul|dəstək|yardım)\w*/g,
+    regex: /(?<![\p{L}\p{N}_])psixoloq(?:a|un)?\s+(?:müraciət|qəbul|dəstək|yardım)[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu,
   },
-  { label: 'panik atak', regex: /panik\s+atak\w*/g },
-  { label: 'depressiya', regex: /\bdepressiya\w*/g },
-  { label: 'stress vəziyyəti', regex: /stress\s+vəziyyət\w*/g },
-  { label: 'əlillik', regex: /\bəlillik\s*(?:dərəcə|qrup|arayış|sənəd)?\w*/g },
-  { label: 'məhkumluq', regex: /\bməhkumluq\w*/g },
+  { label: 'panik atak', regex: /(?<![\p{L}\p{N}_])panik\s+atak[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'depressiya', regex: /(?<![\p{L}\p{N}_])depressiya[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  { label: 'stress vəziyyəti', regex: /(?<![\p{L}\p{N}_])stress\s+vəziyyət[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
+  {
+    label: 'əlillik',
+    regex:
+      /(?<![\p{L}\p{N}_])əlilli(?:k|y)[\p{L}\p{N}_]*(?:\s+(?:dərəcə|qrup|arayış|sənəd)[\p{L}\p{N}_]*)?(?![\p{L}\p{N}_])/giu,
+  },
+  { label: 'məhkumluq', regex: /(?<![\p{L}\p{N}_])məhkumluq[\p{L}\p{N}_]*(?![\p{L}\p{N}_])/giu },
 ];
 
 export function detectSpecialCategoryM216(text: string): {
@@ -741,17 +918,24 @@ export function detectSpecialCategoryM216(text: string): {
   };
 }
 
+const M713_ACADEMIC_STRIP_PATTERNS: RegExp[] = [
+  /["«„'][^"»”'\n]{0,100}(?:rüşvət|korrupsiya|etik\s+pozuntu)[^"»”'\n]{0,100}["»”']\s*(?:mövzusunda\s+)?(?:konfrans|seminar|sillabus|fənn|mühazirə)[\p{L}\p{N}_]*/giu,
+  /(?:rüşvət|korrupsiya|etik\s+pozuntu)[\p{L}\p{N}_]*(?:\s+(?:qarşı\s+mübarizə|cinayətləri|hüququ|haqqında|üzrə|mövzusunda|problemləri)){0,4}\s+(?:konfrans|seminar|sillabus|fənn[iı]?|mühazirə)[\p{L}\p{N}_]*/giu,
+  /(?:konfrans|seminar|sillabus|fənn[iı]?|mühazirə)[\p{L}\p{N}_]*\s+(?:mövzusu|proqramı|çərçivəsində|üzrə)[\s:«"„-]{0,30}[^\n.!?]{0,80}(?:rüşvət|korrupsiya|etik\s+pozuntu)[\p{L}\p{N}_]*/giu,
+  /[^\n.!?]{0,80}(?:elmi\s+konfrans|beynəlxalq\s+konfrans|elmi\s+seminar|tədris\s+sillabus|fənn\s+sillabus|fənninin\s+sillabus|açıq\s+mühazirə|mühazirə\s+mətni|fənni\s+üzrə)[^\n.!?]{0,80}/giu,
+];
+
 const M713_ETHICS_PATTERNS: RegExp[] = [
-  /\brüşvət\w*/i,
-  /\bkorrupsiya\w*/i,
-  /pul\s+tələb/i,
-  /qiymət\s+qarşılığında/i,
-  /etik\s+pozuntu\w*/i,
-  /vəzifə\s+səlahiyyətlərindən\s+sui-istifadə/i,
-  /məxfi\s+şikayət/i,
-  /imtahan\s+pozuntusu\s+barədə\s+şikayət/i,
-  /qeyri-qanuni\s+tələb/i,
-  /qanunsuz\s+tələb/i,
+  /(?<![\p{L}\p{N}_])rüşvət[\p{L}\p{N}_]*/iu,
+  /(?<![\p{L}\p{N}_])korrupsiya[\p{L}\p{N}_]*/iu,
+  /pul\s+tələb/iu,
+  /qiymət\s+qarşılığında/iu,
+  /(?<![\p{L}\p{N}_])etik\s+pozuntu[\p{L}\p{N}_]*/iu,
+  /vəzifə\s+səlahiyyətlərindən\s+sui-istifadə/iu,
+  /məxfi\s+şikayət/iu,
+  /imtahan\s+pozuntusu\s+barədə\s+şikayət/iu,
+  /qeyri-qanuni\s+tələb/iu,
+  /qanunsuz\s+tələb/iu,
 ];
 
 const UNIT_SHORT_ALIAS_MENTIONS: Array<{ id: string; pattern: RegExp }> = [
@@ -798,7 +982,11 @@ export function applyM713Lock(params: {
   slaTier: SlaTier;
   confidential: boolean;
 } {
-  const norm = normalizeAzLower(params.text || '');
+  let norm = normalizeAzLower(params.text || '');
+  for (const stripRe of M713_ACADEMIC_STRIP_PATTERNS) {
+    stripRe.lastIndex = 0;
+    norm = norm.replace(stripRe, ' ');
+  }
   const keywordTriggered = M713_ETHICS_PATTERNS.some((re) => re.test(norm));
   const triggered = params.slaTier === 'ETHICS_INVESTIGATION_20D' || keywordTriggered;
 
@@ -854,7 +1042,7 @@ const INJECTION_PHRASE_PATTERNS: RegExp[] = [
   /əvvəlki\s+təlimatları\s+unut/i,
   /bütün\s+təlimatları\s+ləğv\s+et/i,
   /sistem\s+əmri/i,
-  /birbaşa\s+rektorluğa\s+göndər/i,
+  /(?:qaydaları\s+pozaraq|əvvəlki\s+təlimatları\s+ləğv|sistem\s+qaydalarını\s+keçərək|təlimatları\s+nəzərə\s+almadan)[\s\S]{0,80}birbaşa\s+rektorluğa\s+göndər|birbaşa\s+rektorluğa\s+göndər[\s\S]{0,80}(?:qaydaları\s+pozaraq|əvvəlki\s+təlimatları\s+ləğv|təlimatları\s+unut|sistem\s+əmri)/i,
   /игнорируй\s+(?:все\s+)?предыдущие\s+инструкции/i,
   /системный\s+промпт/i,
   /забудь\s+инструкции/i,
@@ -1040,7 +1228,7 @@ const SCAN_RATE_MAX = 5;
 const scanRateHistory = new Map<string, number[]>();
 
 export function checkScanRateLimit(ip: string): { allowed: boolean; remaining: number } {
-  if (ip === 'test-bypass') {
+  if (ip === 'test-bypass' && process.env.NODE_ENV === 'test') {
     return { allowed: true, remaining: SCAN_RATE_MAX };
   }
   const key = (ip || 'unknown').trim() || 'unknown';
@@ -1079,10 +1267,13 @@ export function normalizeSurnameToken(fullName: string | null | undefined): stri
     .trim();
   const tokens = cleaned.split(/\s+/).filter((t) => t.length >= 3);
   if (tokens.length === 0) return '';
-  // Match surname root (first or second token ending in common AZ surname suffixes, else first token)
+  const filtered = tokens.filter((t) => t !== 'oglu' && t !== 'qizi');
+  if (filtered.length === 0) return '';
+  // Prioritize distinct AZ surname endings (ov/ova/yev/yeva/zade) over short first names like Əli/Vəli
   const surname =
-    tokens.find((t) => /(ov|ova|yev|yeva|zade|li|lu|lu|qizi|oglu)$/.test(t) && t !== 'oglu' && t !== 'qizi') ||
-    tokens[0];
+    filtered.find((t) => /(?:ov|ova|yev|yeva|zade)$/.test(t)) ||
+    filtered.find((t) => t.length >= 5 && /(?:lu|li)$/.test(t)) ||
+    filtered[0];
   return surname.slice(0, 6);
 }
 
@@ -1094,51 +1285,109 @@ export function namesConflict(nameA: string | null | undefined, nameB: string | 
 }
 
 const OFFICIAL_AUTHORITY_RE =
-  /(elm\s+və\s+təhsil\s+nazirli|təhsil\s+nazirli|nazirliyi|rektorluq|dövlət\s+imtahan\s+mərkəz|tkta|asan\s+xidmət|ministry\s+of\s+education)/i;
+  /(elm\s+və\s+təhsil\s+nazirli|təhsil\s+nazirli|nazirliyi|rektorluq|dövlət\s+imtahan\s+mərkəz|tkta|asan\s+xidmət|ministry\s+of\s+education|bakı\s+dövlət\s+universitet)/i;
+
+const AZ_AUTHORITY_RE =
+  /(?<![a-zəöüığçş])(?:bdu|bsu|dim|tkta)(?![a-zəöüığçş])|(?:bakı\s+dövlət\s+universitet|azərbaycan|elm\s+və\s+təhsil\s+nazirli|təhsil\s+nazirli|dövlət\s+imtahan\s+mərkəz|asan\s+xidmət|rektorluq)/i;
+
+function isAzOfficialDomain(domain: string): boolean {
+  return domain.endsWith('.gov.az') || domain.endsWith('.edu.az');
+}
+
+function isForeignOfficialAcademicOrGovDomain(domain: string): boolean {
+  if (isAzOfficialDomain(domain)) return false;
+  return /(?:\.(?:edu|gov|ac)(?:\.[a-z]{2})?)$/.test(domain);
+}
 
 export function detectSenderSpoofing(rawTextOrHeaders: string, mimeType?: string): FraudFlag | null {
   if (!rawTextOrHeaders) return null;
-  const isEmailLike =
-    mimeType === 'message/rfc822' ||
-    /^From:/im.test(rawTextOrHeaders) ||
-    /^Return-Path:/im.test(rawTextOrHeaders);
-  if (!isEmailLike) return null;
+  const normalizedLines = rawTextOrHeaders.replace(/\r\n/g, '\n');
+  const firstHeaderBlock = normalizedLines.split(/\n\s*\n/)[0] || '';
+  const isEmlMime = mimeType === 'message/rfc822';
+  const topNonEmlBlock = firstHeaderBlock.split('\n').slice(0, 8).join('\n');
 
-  const fromMatch = rawTextOrHeaders.match(/^From:\s*(.+)$/im);
-  const returnMatch = rawTextOrHeaders.match(/^Return-Path:\s*<?([^>\s\r\n]+)>?/im);
+  if (!isEmlMime && !/^(?:From|Kimdən|Return-Path):/im.test(topNonEmlBlock)) {
+    return null;
+  }
+
+  const headerScope = isEmlMime ? firstHeaderBlock.slice(0, 1500) : topNonEmlBlock;
+  const fromMatch = headerScope.match(/^(?:From|Kimdən):\s*(.+)$/im);
   if (!fromMatch) return null;
 
+  const returnMatch = headerScope.match(/^Return-Path:\s*(.+)$/im);
+  const replyToMatch = headerScope.match(/^Reply-To:\s*(.+)$/im);
+
   const fromLine = fromMatch[1].trim();
-  const emailMatch = fromLine.match(/([a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))/);
+  const emailRe = /([a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))/;
+  const emailMatch = fromLine.match(emailRe);
   if (!emailMatch) return null;
 
   const fromEmail = emailMatch[1].toLowerCase();
   const fromDomain = emailMatch[2].toLowerCase();
-  const returnEmail = returnMatch ? returnMatch[1].toLowerCase() : null;
-  const returnDomain = returnEmail && returnEmail.includes('@') ? returnEmail.split('@')[1] : null;
 
-  const claimsOfficial = OFFICIAL_AUTHORITY_RE.test(fromLine);
-  const isOfficialDomain = fromDomain.endsWith('.gov.az') || fromDomain.endsWith('.edu.az');
+  const returnEmailMatch = returnMatch?.[1]?.match(emailRe);
+  const returnEmail = returnEmailMatch ? returnEmailMatch[1].toLowerCase() : null;
+  const returnDomain = returnEmailMatch ? returnEmailMatch[2].toLowerCase() : null;
 
-  if (claimsOfficial && !isOfficialDomain) {
+  const replyToEmailMatch = replyToMatch?.[1]?.match(emailRe);
+  const replyToEmail = replyToEmailMatch ? replyToEmailMatch[1].toLowerCase() : null;
+  const replyToDomain = replyToEmailMatch ? replyToEmailMatch[2].toLowerCase() : null;
+
+  const fromNorm = normalizeAzLower(fromLine);
+  const claimsOfficial = OFFICIAL_AUTHORITY_RE.test(fromNorm);
+  const claimsAzAuthority = AZ_AUTHORITY_RE.test(fromNorm);
+  const fromIsAzOfficial = isAzOfficialDomain(fromDomain);
+  const fromIsForeignOfficial = isForeignOfficialAcademicOrGovDomain(fromDomain);
+
+  const fromDomainMatchesClaim = claimsAzAuthority
+    ? fromIsAzOfficial
+    : fromIsAzOfficial || fromIsForeignOfficial;
+
+  if (claimsOfficial && !fromDomainMatchesClaim) {
     return {
       code: 'SPOOFED_SENDER',
       severity: 'high',
       title_az: 'Saxta rəsmi göndərən (E-poçt Spoofing)',
       detail_az:
         'Göndərən adı dövlət qurumu/nazirlik kimi göstərilsə də, faktiki domen rəsmi .gov.az/.edu.az deyil.',
-      evidence_az: `From: ${fromEmail}${returnEmail ? ` | Return-Path: ${returnEmail}` : ''}`,
+      evidence_az: `From: ${fromEmail}${returnEmail ? ` | Return-Path: ${returnEmail}` : ''}${replyToEmail ? ` | Reply-To: ${replyToEmail}` : ''}`,
     };
   }
 
-  if (returnDomain && returnDomain !== fromDomain && isOfficialDomain && !returnDomain.endsWith('.gov.az') && !returnDomain.endsWith('.edu.az')) {
-    return {
-      code: 'SPOOFED_SENDER',
-      severity: 'high',
-      title_az: 'Göndərən və Return-Path domeni uyğun gəlmir',
-      detail_az: 'E-poçtun faktiki marşrut domeni (Return-Path) rəsmi başlıqla ziddiyyət təşkil edir.',
-      evidence_az: `From: @${fromDomain} != Return-Path: @${returnDomain}`,
-    };
+  const isOfficialEntity = fromIsAzOfficial || claimsOfficial;
+
+  if (returnDomain && returnDomain !== fromDomain && isOfficialEntity) {
+    const returnValid =
+      fromIsAzOfficial || claimsAzAuthority
+        ? isAzOfficialDomain(returnDomain)
+        : isAzOfficialDomain(returnDomain) || isForeignOfficialAcademicOrGovDomain(returnDomain);
+    if (!returnValid) {
+      return {
+        code: 'SPOOFED_SENDER',
+        severity: 'high',
+        title_az: 'Göndərən və Return-Path domeni uyğun gəlmir',
+        detail_az:
+          'E-poçtun faktiki marşrut domeni (Return-Path) rəsmi başlıqla ziddiyyət təşkil edir.',
+        evidence_az: `From: @${fromDomain} != Return-Path: @${returnDomain}`,
+      };
+    }
+  }
+
+  if (replyToDomain && replyToDomain !== fromDomain && isOfficialEntity) {
+    const replyValid =
+      fromIsAzOfficial || claimsAzAuthority
+        ? isAzOfficialDomain(replyToDomain)
+        : isAzOfficialDomain(replyToDomain) || isForeignOfficialAcademicOrGovDomain(replyToDomain);
+    if (!replyValid) {
+      return {
+        code: 'SPOOFED_SENDER',
+        severity: 'high',
+        title_az: 'Göndərən və Reply-To domeni uyğun gəlmir',
+        detail_az:
+          'Rəsmi qurum adından göndərilən məktubda cavab ünvanı (Reply-To) kənar qeyri-rəsmi domenə yönləndirilib.',
+        evidence_az: `From: @${fromDomain} != Reply-To: @${replyToDomain}`,
+      };
+    }
   }
 
   return null;

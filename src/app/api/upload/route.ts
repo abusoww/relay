@@ -5,6 +5,8 @@ import { verifyIntakeKey } from '@/lib/security-shield';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+
 export async function POST(request: NextRequest) {
   try {
     const providedKey = request.headers.get('x-relay-intake-key');
@@ -28,6 +30,12 @@ export async function POST(request: NextRequest) {
       if (!(file instanceof File)) {
         return NextResponse.json({ ok: false, error: 'file sahəsi tələb olunur' }, { status: 400 });
       }
+      if (file.size > MAX_FILE_BYTES) {
+        return NextResponse.json(
+          { ok: false, error: 'Faylın ölçüsü 15 MB limitindən böyükdür' },
+          { status: 413 }
+        );
+      }
       buffer = Buffer.from(await file.arrayBuffer());
       originalFilename = file.name || 'upload.bin';
       mimeType = file.type || undefined;
@@ -41,6 +49,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           { ok: false, error: 'JSON gövdəsində filename və text sahələri tələb olunur' },
           { status: 400 }
+        );
+      }
+      if (Buffer.byteLength(body.text, 'utf8') > MAX_FILE_BYTES) {
+        return NextResponse.json(
+          { ok: false, error: 'Mətn ölçüsü 15 MB limitindən böyükdür' },
+          { status: 413 }
         );
       }
       originalFilename = (body.filename || 'api_muraciet.txt').trim();

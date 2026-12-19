@@ -229,7 +229,7 @@ async function callGeminiVision(params: {
 }): Promise<unknown> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
   const parts: Array<Record<string, unknown>> = [{ text: params.userPrompt }];
-  for (const p of params.imagePaths.slice(0, 2)) {
+  for (const p of params.imagePaths.slice(0, 3)) {
     if (fs.existsSync(p)) {
       const b64 = fs.readFileSync(p).toString('base64');
       parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } });
@@ -310,7 +310,7 @@ async function callCloudflareVision(params: {
   const contentParts: Array<Record<string, unknown>> = [
     { type: 'text', text: params.userPrompt },
   ];
-  for (const p of params.imagePaths.slice(0, 2)) {
+  for (const p of params.imagePaths.slice(0, 3)) {
     if (fs.existsSync(p)) {
       const b64 = fs.readFileSync(p).toString('base64');
       contentParts.push({
@@ -362,7 +362,7 @@ async function callLocalOllama(params: {
   }
   const endpoint = `${check.normalizedUrl.replace(/\/$/, '')}/api/chat`;
   const images: string[] = [];
-  for (const p of (params.imagePaths ?? []).slice(0, 2)) {
+  for (const p of (params.imagePaths ?? []).slice(0, 3)) {
     if (fs.existsSync(p)) {
       images.push(fs.readFileSync(p).toString('base64'));
     }
@@ -402,9 +402,12 @@ export async function routeDocumentWithCascade(
   const onPremUrl = (settings.bdu_onprem_url || '').trim();
   const memoryVer = settings.memory_ver || '1';
 
-  // Gate 1: Pre-detected Channel A Prompt-Injection -> Quarantine immediately (0 cloud calls!)
-  if (input.processingChannel === 'A' && input.injectionPreDetected) {
-    const offline = classifyOffline(input.maskedText, { filename: input.originalFilename });
+  // Gate 1: Pre-detected Prompt-Injection (Channel A & Channel B) -> Quarantine immediately (0 cloud calls!)
+  if (input.injectionPreDetected) {
+    const offline = classifyOffline(input.maskedText, {
+      filename: input.originalFilename,
+      isScan: input.processingChannel === 'B',
+    });
     return {
       output: {
         ...offline,
@@ -420,13 +423,15 @@ export async function routeDocumentWithCascade(
       latencyMs: Date.now() - t0,
       lastAiPayload: {
         blocked: true,
+        channel: input.processingChannel,
+        cloud_bytes_sent: 0,
         reason: 'Prompt-injection firewall — buluda göndərilmədi',
         filename: '[LOKALDA SAXLANILIB]',
       },
       m216Triggered: input.m216PreTriggered,
       m713Locked: false,
       m713BlockedUnitId: null,
-      confidential: false,
+      confidential: input.m216PreTriggered,
       injectionDetected: true,
       injectionReason:
         input.injectionPreReason ||
@@ -447,6 +452,28 @@ export async function routeDocumentWithCascade(
           imagePaths: input.visionImagePaths,
         });
         const out = normalizeAiOutput(raw, input.maskedText, input.originalFilename);
+        if (input.processingChannel === 'B') {
+          const finalized = finalizeChannelBResult({
+            input,
+            output: { ...out, special_category_health_detected: true },
+            providerTier: 'local_ollama',
+            modelUsed: 'bdu-onprem-ollama',
+            latencyMs: Date.now() - t0,
+            lastAiPayload: {
+              blocked_external_cloud: true,
+              local_onprem: true,
+              channel: 'B',
+              law: 'Qanun 998-IIIQ Maddə 2.1.6',
+              filename: '[LOKALDA SAXLANILIB]',
+              exif_stripped: true,
+            },
+          });
+          return {
+            ...finalized,
+            m216Triggered: true,
+            confidential: true,
+          };
+        }
         const lock = applyM713Lock({
           text: input.extractedTextOriginal,
           slaTier: out.sla_tier,
@@ -476,11 +503,16 @@ export async function routeDocumentWithCascade(
       }
     }
 
-    const offline = classifyOffline(input.maskedText || input.originalFilename, {
-      filename: input.originalFilename,
-      isScan: input.processingChannel === 'B',
-      m216Triggered: true,
-    });
+    const offline = classifyOffline(
+      input.processingChannel === 'B'
+        ? input.maskedText
+        : input.maskedText || input.originalFilename,
+      {
+        filename: input.originalFilename,
+        isScan: input.processingChannel === 'B',
+        m216Triggered: true,
+      }
+    );
     const lock = applyM713Lock({
       text: input.extractedTextOriginal,
       slaTier: offline.sla_tier,
@@ -526,7 +558,7 @@ export async function routeDocumentWithCascade(
           userPrompt,
           imagePaths: input.visionImagePaths,
         });
-        const out = normalizeAiOutput(raw, input.originalFilename, input.originalFilename);
+        const out = normalizeAiOutput(raw, input.maskedText, input.originalFilename);
         return finalizeChannelBResult({
           input,
           output: out,
@@ -544,7 +576,7 @@ export async function routeDocumentWithCascade(
         // Strict on-prem MUST fail closed — never silently fall back to external cloud!
       }
     }
-    const offline = classifyOffline(input.originalFilename, {
+    const offline = classifyOffline(input.maskedText, {
       filename: input.originalFilename,
       isScan: true,
     });
@@ -575,16 +607,22 @@ export async function routeDocumentWithCascade(
 
   // Gate 4: Offline Simulation Mode -> Tier 3 Deterministic Classifier
   if (offlineSim) {
-    const offline = classifyOffline(input.maskedText || input.originalFilename, {
-      filename: input.originalFilename,
-      isScan: input.processingChannel === 'B',
-    });
+    const offline = classifyOffline(
+      input.processingChannel === 'B'
+        ? input.maskedText
+        : input.maskedText || input.originalFilename,
+      {
+        filename: input.originalFilename,
+        isScan: input.processingChannel === 'B',
+      }
+    );
     const lock = applyM713Lock({
       text: input.extractedTextOriginal,
       slaTier: offline.sla_tier,
       unitId: offline.unit_id,
       coExecutors: offline.co_executors,
     });
+    const m216Detected = Boolean(offline.special_category_health_detected);
     return {
       output: { ...offline, unit_id: lock.unitId, co_executors: lock.coExecutors, sla_tier: lock.slaTier },
       providerTier: 'tier3_offline',
@@ -595,10 +633,10 @@ export async function routeDocumentWithCascade(
         filename: '[LOKALDA SAXLANILIB]',
         masked_text: input.maskedText.slice(0, 500),
       },
-      m216Triggered: false,
+      m216Triggered: m216Detected,
       m713Locked: lock.locked,
       m713BlockedUnitId: lock.blockedUnitId,
-      confidential: lock.confidential,
+      confidential: lock.confidential || m216Detected,
       injectionDetected: false,
       injectionReason: null,
     };
@@ -609,8 +647,13 @@ export async function routeDocumentWithCascade(
   let inputDigest: string;
   if (isVision) {
     const h = crypto.createHash('sha256');
-    for (const p of (input.visionImagePaths ?? []).slice(0, 2)) {
+    for (const p of (input.visionImagePaths ?? []).slice(0, 3)) {
       if (fs.existsSync(p)) h.update(fs.readFileSync(p));
+    }
+    const extraText = input.extractedTextOriginal.trim().replace(/\s+/g, ' ');
+    if (extraText) {
+      h.update('\n--TEXT--\n');
+      h.update(extraText);
     }
     inputDigest = h.digest('hex');
   } else {
@@ -676,10 +719,10 @@ export async function routeDocumentWithCascade(
           filename: '[LOKALDA SAXLANILIB]',
           masked_text: input.maskedText.slice(0, 1200),
         },
-        m216Triggered: false,
+        m216Triggered: Boolean(parsedCached.special_category_health_detected),
         m713Locked: lock.locked,
         m713BlockedUnitId: lock.blockedUnitId,
-        confidential: lock.confidential,
+        confidential: lock.confidential || Boolean(parsedCached.special_category_health_detected),
         injectionDetected:
           lock.locked && !input.injectionPreDetected ? false : parsedCached.injection_suspected,
         injectionReason:
@@ -695,7 +738,7 @@ export async function routeDocumentWithCascade(
   const systemPrompt = buildSystemPrompt(input.xmlNonce, isVision);
   const precedents = buildPrecedentsBlock(input.db);
   const userPrompt = isVision
-    ? `FILE_META: { id: "${input.docId}.jpg", channel: "B", exif_stripped: true }\n${precedents}Analyze the attached scanned/photographed document image(s). Transcribe all visible text faithfully into transcribed_text and classify strictly per BDU rules.`
+    ? `FILE_META: { id: "${input.docId}.jpg", channel: "B", exif_stripped: true }\n${precedents}Analyze the attached scanned/photographed document image(s). Transcribe all visible text faithfully into transcribed_text and classify strictly per BDU rules.${input.maskedText.trim().length > 0 ? `\n${input.xmlWrapped}` : ''}`
     : `FILE_META: { id: "${input.docId}", channel: "A", signature_hint: "${input.signatureHint}" }\n${precedents}${input.xmlWrapped}`;
 
   const geminiKeys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_BACKUP].filter(
@@ -792,27 +835,35 @@ export async function routeDocumentWithCascade(
   if (rawResult) {
     try {
       output = normalizeAiOutput(rawResult, input.maskedText, input.originalFilename);
-      // Save successful cloud output into Tier 0 ai_cache
-      input.db
-        .prepare(
-          `INSERT OR REPLACE INTO ai_cache (cache_key, model_id, response_json, created_at)
-           VALUES (?, ?, ?, ?)`
-        )
-        .run(cacheKey, modelUsed, JSON.stringify(output), new Date().toISOString());
+      // Only write Tier 1 Gemini results into ai_cache (never permanently cache degraded fallbacks)
+      if (providerTier === 'tier1_gemini') {
+        input.db
+          .prepare(
+            `INSERT OR REPLACE INTO ai_cache (cache_key, model_id, response_json, created_at)
+             VALUES (?, ?, ?, ?)`
+          )
+          .run(cacheKey, modelUsed, JSON.stringify(output), new Date().toISOString());
+      }
     } catch (zodErr) {
       console.warn('[ai-router] normalizeAiOutput fallback:', zodErr instanceof Error ? zodErr.message : zodErr);
-      output = classifyOffline(input.maskedText || input.originalFilename, {
-        filename: input.originalFilename,
-        isScan: isVision,
-      });
+      output = classifyOffline(
+        isVision ? input.maskedText : input.maskedText || input.originalFilename,
+        {
+          filename: input.originalFilename,
+          isScan: isVision,
+        }
+      );
       providerTier = 'tier3_offline';
       modelUsed = 'local-az-classifier-v1';
     }
   } else {
-    output = classifyOffline(input.maskedText || input.originalFilename, {
-      filename: input.originalFilename,
-      isScan: isVision,
-    });
+    output = classifyOffline(
+      isVision ? input.maskedText : input.maskedText || input.originalFilename,
+      {
+        filename: input.originalFilename,
+        isScan: isVision,
+      }
+    );
     providerTier = 'tier3_offline';
     modelUsed = 'local-az-classifier-v1';
   }
@@ -829,7 +880,7 @@ export async function routeDocumentWithCascade(
         channel: 'B',
         filename: '[LOKALDA SAXLANILIB]',
         exif_stripped: true,
-        images_sent: Math.min(2, input.visionImagePaths?.length ?? 0),
+        images_sent: Math.min(3, input.visionImagePaths?.length ?? 0),
         masked_text: output.transcribed_text ? maskPiiLocal(output.transcribed_text).maskedText.slice(0, 1000) : '',
       },
     });
@@ -866,10 +917,10 @@ export async function routeDocumentWithCascade(
       xml_guard: `doc_untrusted_${input.xmlNonce}`,
       masked_text: input.maskedText.slice(0, 1200),
     },
-    m216Triggered: false,
+    m216Triggered: Boolean(output.special_category_health_detected),
     m713Locked: lock.locked,
     m713BlockedUnitId: lock.blockedUnitId,
-    confidential: lock.confidential,
+    confidential: lock.confidential || Boolean(output.special_category_health_detected),
     injectionDetected:
       lock.locked && !input.injectionPreDetected ? false : Boolean(output.injection_suspected),
     injectionReason:
@@ -888,9 +939,27 @@ function finalizeChannelBResult(params: {
   lastAiPayload: Record<string, unknown>;
 }): RouteDocumentResult {
   const { input, output } = params;
-  const rawOcr = (output.transcribed_text || input.extractedTextOriginal || '').trim();
+  const preText = (input.extractedTextOriginal || '').trim();
+  const ocrText = (output.transcribed_text || '').trim();
+  const rawOcr =
+    preText.length > 0 && ocrText.length > 0
+      ? preText === ocrText
+        ? preText
+        : `${preText}\n\n--- Skan / Əlavə OCR ---\n${ocrText}`
+      : ocrText || preText;
+
   const postInj = scanPromptInjection(rawOcr, 'scan');
-  const injectionDetected = postInj.detected || output.injection_suspected;
+  const postM216 = detectSpecialCategoryM216(rawOcr).triggered || output.special_category_health_detected;
+  const lock = applyM713Lock({
+    text: rawOcr,
+    slaTier: output.sla_tier,
+    unitId: output.unit_id,
+    coExecutors: output.co_executors,
+  });
+
+  const modelInjectionSuspected =
+    lock.locked && !postInj.detected ? false : Boolean(output.injection_suspected);
+  const injectionDetected = postInj.detected || modelInjectionSuspected;
   const injectionReason = injectionDetected
     ? postInj.reasonAz || 'Kağız üzərində süni intellekti çaşdıran mətn aşkarlandı'
     : null;
@@ -899,14 +968,6 @@ function finalizeChannelBResult(params: {
   const maskedOcr = maskPiiLocal(rawOcr);
   const maskedSummary = maskPiiLocal(output.summary_az).maskedText;
   const maskedDerkenar = maskPiiLocal(output.derkenar_az).maskedText;
-
-  const postM216 = detectSpecialCategoryM216(rawOcr).triggered || output.special_category_health_detected;
-  const lock = applyM713Lock({
-    text: rawOcr,
-    slaTier: output.sla_tier,
-    unitId: output.unit_id,
-    coExecutors: output.co_executors,
-  });
 
   return {
     output: {
@@ -919,6 +980,7 @@ function finalizeChannelBResult(params: {
       derkenar_az: lock.locked
         ? buildAutoDerkenarAz({ unitId: 'unit-rektorluq', slaWorkingDays: 20, m713Lock: true })
         : maskedDerkenar,
+      injection_suspected: injectionDetected,
       reason_az: injectionDetected && injectionReason ? injectionReason : output.reason_az,
     },
     providerTier: injectionDetected ? 'quarantined' : params.providerTier,

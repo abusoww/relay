@@ -5,6 +5,8 @@ import type { DocumentSummary } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+
 export async function POST(request: NextRequest) {
   try {
     const db = getDb();
@@ -35,6 +37,13 @@ export async function POST(request: NextRequest) {
       while (idx < entries.length) {
         const current = entries[idx++];
         try {
+          if (current.size > MAX_FILE_BYTES) {
+            errors.push({
+              filename: current.name || 'fayl',
+              reason_az: 'Faylın ölçüsü 15 MB limitindən böyükdür',
+            });
+            continue;
+          }
           const ab = await current.arrayBuffer();
           const buf = Buffer.from(ab);
           const doc = await processAndStoreDocument({

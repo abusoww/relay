@@ -157,7 +157,13 @@ export function AppShell({
 
         <div className="flex items-center gap-3 shrink-0">
           <div className="hidden sm:flex items-center gap-1.5 text-[12px] text-[#4B5563] whitespace-nowrap">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+            <span
+              className={`h-2 w-2 rounded-full shrink-0 ${
+                systemHealthText.toLowerCase().includes('oflayn')
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+              }`}
+            />
             <span>{systemHealthText}</span>
           </div>
           <Link
@@ -261,13 +267,19 @@ export function AppShell({
                 } text-[13px] transition-colors whitespace-nowrap ${
                   activeView === 'sla'
                     ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
-                    : 'text-[#374151] hover:bg-[#F3F4F6]'
+                    : activeView === 'folder' && activeFolder === 'all'
+                      ? 'bg-[#EFF6FF]/60 text-[#1D4ED8] font-medium'
+                      : 'text-[#374151] hover:bg-[#F3F4F6]'
                 }`}
               >
                 <Building2
                   size={15}
                   strokeWidth={1.75}
-                  className={activeView === 'sla' ? 'text-[#2563EB] shrink-0' : 'text-[#6B7280] shrink-0'}
+                  className={
+                    activeView === 'sla' || (activeView === 'folder' && activeFolder === 'all')
+                      ? 'text-[#2563EB] shrink-0'
+                      : 'text-[#6B7280] shrink-0'
+                  }
                 />
                 {!collapsed && <span className="truncate">Bölmələr &amp; SLA</span>}
               </button>
@@ -400,7 +412,13 @@ export function AppShell({
 
       {/* BDU SSO Lock Overlay (ONLY when clerk manually clicks Sessiyanı kilidlə) */}
       {sessionLocked && (
-        <div className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          data-modal-open="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label="BDU SSO Sessiyası Kilidlənib"
+          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-md flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl p-6 text-center">
             <div className="mx-auto h-11 w-11 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center mb-3">
               <Lock size={20} strokeWidth={1.8} />

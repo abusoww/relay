@@ -19,6 +19,7 @@ interface AzdocJoinedRow {
   updated_at: string;
   subject_title: string;
   original_filename: string;
+  mime_type: string;
   file_sha256: string;
   processing_channel: 'A' | 'B';
   signature_status: string;
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest) {
   try {
     const db = getDb();
     const { searchParams } = request.nextUrl;
+    const hasRequestedUnit = searchParams.has('unit_id');
     const requestedUnitId = (searchParams.get('unit_id') || 'fac-fizika').trim();
     const docId = (searchParams.get('doc_id') || '').trim();
     const tab = (searchParams.get('tab') || 'inbox').trim();
@@ -48,6 +50,7 @@ export async function GET(request: NextRequest) {
           `SELECT a.*,
                   d.subject_title,
                   d.original_filename,
+                  d.mime_type,
                   d.file_sha256,
                   d.processing_channel,
                   d.signature_status,
@@ -60,37 +63,60 @@ export async function GET(request: NextRequest) {
                   d.m713_conflict_lock
            FROM azdoc_inbox a
            JOIN documents d ON d.id = a.doc_id
+           WHERE d.folder = 'sent'
            ORDER BY a.delivered_at DESC`
         )
         .all()
     );
 
-    // If deep-linked by doc_id, resolve its unit automatically
-    let activeUnitId = requestedUnitId;
+    // If deep-linked by doc_id, resolve its unit automatically (unless explicitly viewing as a co-executor)
+    let candidateUnitId = requestedUnitId;
     if (docId) {
       const target = allRows.find((r) => r.doc_id === docId);
-      if (target) activeUnitId = target.unit_id;
+      if (target) {
+        const targetCoIds = safeJsonArray(target.co_executors_json);
+        const requestedMatchesTarget =
+          hasRequestedUnit &&
+          (target.unit_id === requestedUnitId || targetCoIds.includes(requestedUnitId));
+        candidateUnitId = requestedMatchesTarget ? requestedUnitId : target.unit_id;
+      }
     }
+
+    // Resolve activeUnit BEFORE filtering items & counts so invalid unit_id never yields mismatched header/items
+    const activeUnit =
+      departments.find((d) => d.id === candidateUnitId) ||
+      departments.find((d) => d.id === 'fac-fizika') ||
+      departments[0];
+    const resolvedUnitId = activeUnit?.id || 'fac-fizika';
 
     const unitCounts: Record<string, { inbox: number; completed: number; total: number }> = {};
     for (const dept of departments) {
       unitCounts[dept.id] = { inbox: 0, completed: 0, total: 0 };
     }
     for (const r of allRows) {
-      if (!unitCounts[r.unit_id]) {
-        unitCounts[r.unit_id] = { inbox: 0, completed: 0, total: 0 };
+      const coIds = safeJsonArray(r.co_executors_json);
+      const recipients = new Set<string>([r.unit_id, ...coIds.filter(Boolean)]);
+      for (const uid of recipients) {
+        if (!unitCounts[uid]) {
+          unitCounts[uid] = { inbox: 0, completed: 0, total: 0 };
+        }
+        unitCounts[uid].total += 1;
+        if (r.status === 'completed') unitCounts[uid].completed += 1;
+        else unitCounts[uid].inbox += 1;
       }
-      unitCounts[r.unit_id].total += 1;
-      if (r.status === 'completed') unitCounts[r.unit_id].completed += 1;
-      else unitCounts[r.unit_id].inbox += 1;
     }
 
     let items = allRows
-      .filter((r) => r.unit_id === activeUnitId)
+      .filter((r) => {
+        if (r.unit_id === resolvedUnitId) return true;
+        const coIds = safeJsonArray(r.co_executors_json);
+        return coIds.includes(resolvedUnitId);
+      })
       .filter((r) => (tab === 'completed' ? r.status === 'completed' : r.status !== 'completed'))
       .map((r) => ({
         ...r,
         unit_name_az: getUnitNameAz(r.unit_id),
+        is_co_executor: r.unit_id !== resolvedUnitId,
         co_executors: safeJsonArray(r.co_executors_json).map((cid) => ({
           id: cid,
           name_az: getShortUnitNameAz(cid),
@@ -105,16 +131,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const unit =
-      departments.find((d) => d.id === activeUnitId) ||
-      departments.find((d) => d.id === 'fac-fizika') ||
-      departments[0];
-
     return NextResponse.json({
-      unit,
+      unit: activeUnit,
       items,
       unit_counts: unitCounts,
-      active_counts: unitCounts[activeUnitId] ?? { inbox: 0, completed: 0, total: 0 },
+      active_counts: unitCounts[resolvedUnitId] ?? { inbox: 0, completed: 0, total: 0 },
       departments,
     });
   } catch (err) {

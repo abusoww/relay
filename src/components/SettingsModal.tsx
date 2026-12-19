@@ -260,10 +260,14 @@ export function SettingsModal({
       const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !json.ok) {
         const msg = json.error || 'Ayarlar yadda saxlanılmadı';
-        if (res.status === 400) {
+        const isAzdocError = /azdoc/i.test(msg);
+        if (res.status === 400 && !isAzdocError) {
           setActiveTab('api');
           setOnpremError(msg);
         } else {
+          if (res.status === 400) {
+            setActiveTab('api');
+          }
           setSaveError(msg);
         }
         return;
@@ -289,7 +293,7 @@ export function SettingsModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/35 p-4 backdrop-blur-sm"
-      onClick={(e) => {
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
@@ -297,10 +301,10 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-modal-title"
-        className="w-full max-w-[660px] overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
+        className="w-full max-w-[660px] max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-3">
+        <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3">
           <div className="flex items-center gap-2">
             <Settings size={17} strokeWidth={1.75} className="text-[#374151] shrink-0" />
             <h2
@@ -321,7 +325,7 @@ export function SettingsModal({
         </div>
 
         {/* 2 Tabs */}
-        <div className="flex items-center gap-6 border-b border-[#E5E7EB] px-6">
+        <div className="shrink-0 flex items-center gap-6 border-b border-[#E5E7EB] px-6">
           <button
             type="button"
             onClick={() => setActiveTab('policy')}
@@ -349,7 +353,7 @@ export function SettingsModal({
         </div>
 
         {/* Body */}
-        <div className="px-6 py-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
           {loading ? (
             <div className="py-12 text-center text-[13px] text-[#6B7280]">
               Ayarlar yüklənir...
@@ -602,9 +606,16 @@ export function SettingsModal({
                         id="azdoc-live-url"
                         type="url"
                         value={azdocLiveUrl}
-                        onChange={(e) => setAzdocLiveUrl(e.target.value)}
+                        onChange={(e) => {
+                          setAzdocLiveUrl(e.target.value);
+                          if (saveError) setSaveError(null);
+                        }}
                         placeholder="https://azdoc.bsu.edu.az/api/v1"
-                        className="w-full rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-mono text-[12.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB] focus:outline-none"
+                        className={`w-full rounded-lg border bg-white px-2.5 py-1.5 font-mono text-[12.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none ${
+                          saveError && /azdoc/i.test(saveError)
+                            ? 'border-[#EF4444] focus:border-[#DC2626]'
+                            : 'border-[#E5E7EB] focus:border-[#2563EB]'
+                        }`}
                       />
                     </div>
                     <div>
@@ -618,7 +629,10 @@ export function SettingsModal({
                         id="azdoc-live-key"
                         type="password"
                         value={azdocLiveKey}
-                        onChange={(e) => setAzdocLiveKey(e.target.value)}
+                        onChange={(e) => {
+                          setAzdocLiveKey(e.target.value);
+                          if (saveError) setSaveError(null);
+                        }}
                         placeholder={
                           hasAzdocLiveKey
                             ? '•••••••• (saxlanılıb)'
@@ -684,17 +698,17 @@ export function SettingsModal({
               )}
             </div>
           )}
-
-          {saveError && (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[12.5px] text-[#DC2626]">
-              <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
-              <span>{saveError}</span>
-            </div>
-          )}
         </div>
 
+        {saveError && (
+          <div className="shrink-0 flex items-center gap-2 border-t border-[#FECACA] bg-[#FEF2F2] px-6 py-2.5 text-[12.5px] text-[#DC2626]">
+            <AlertCircle size={14} strokeWidth={1.75} className="shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
+
         {/* Footer (BOTH tabs) */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] bg-[#F9FAFB]/70 px-6 py-3.5">
+        <div className="shrink-0 flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] bg-[#F9FAFB]/70 px-6 py-3.5">
           <button
             type="button"
             onClick={onClose}

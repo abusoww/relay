@@ -6,8 +6,26 @@ export function formatShortTimeAz(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  try {
+    const parts = new Intl.DateTimeFormat('az-AZ', {
+      timeZone: 'Asia/Baku',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const rawHour = parts.find((p) => p.type === 'hour')?.value;
+    const rawMin = parts.find((p) => p.type === 'minute')?.value;
+    if (rawHour && rawMin) {
+      const hh = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+      const mm = rawMin.padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+  } catch {
+    // Fallback to fixed UTC+4 offset (Asia/Baku)
+  }
+  const baku = new Date(d.getTime() + 4 * 3600_000);
+  const hh = String(baku.getUTCHours()).padStart(2, '0');
+  const mm = String(baku.getUTCMinutes()).padStart(2, '0');
   return `${hh}:${mm}`;
 }
 

@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { appendAuditLog } from '@/lib/audit';
-import { enrichDocument, getDb, getSettings, setSetting, toPlain } from '@/lib/db';
+import { enrichDocument, getDb, getSettings, safeJsonArray, setSetting, toPlain } from '@/lib/db';
 import {
   buildAutoDerkenarAz,
   computeDueDateIso,
   getSlaMeta,
   OFFICIAL_UNIT_IDS,
+  SLA_TIERS,
 } from '@/lib/taxonomy';
 import { maskPiiLocal } from '@/lib/security-shield';
 import type { DocumentRow, ExecutionType, SlaTier } from '@/lib/types';
@@ -39,41 +40,60 @@ export async function POST(
     const settings = getSettings(db);
     const actor = (body.actor || settings.active_clerk_name || 'N. Abuşov').trim();
 
-    // Enforce M.7.13 conflict lock server-side: accused faculty can NEVER be chosen!
+    // Enforce M.7.13 conflict lock server-side: accused faculty can NEVER be chosen and SLA cannot be downgraded!
     let finalUnitId =
       body.final_unit_id && OFFICIAL_UNIT_IDS.has(body.final_unit_id)
         ? body.final_unit_id
         : existing.final_unit_id;
-    let coExecutors = Array.isArray(body.co_executors)
-      ? body.co_executors.filter((u) => OFFICIAL_UNIT_IDS.has(u) && u !== finalUnitId)
-      : JSON.parse(existing.co_executors_json || '[]');
+
+    let slaTier: SlaTier =
+      body.sla_tier && body.sla_tier in SLA_TIERS
+        ? body.sla_tier
+        : existing.sla_tier;
+
+    const rawCoExecutors: string[] = Array.isArray(body.co_executors)
+      ? body.co_executors
+      : safeJsonArray(existing.co_executors_json);
 
     if (existing.m713_conflict_lock === 1) {
       finalUnitId = 'unit-rektorluq';
+      slaTier = 'ETHICS_INVESTIGATION_20D';
+    }
+
+    let coExecutors = Array.from(
+      new Set(
+        rawCoExecutors.filter(
+          (u) => typeof u === 'string' && OFFICIAL_UNIT_IDS.has(u) && u !== finalUnitId
+        )
+      )
+    );
+
+    if (existing.m713_conflict_lock === 1) {
       coExecutors = coExecutors.filter(
-        (u: string) => u !== existing.m713_blocked_unit_id && !u.startsWith('fac-')
+        (u) => u !== existing.m713_blocked_unit_id && !u.startsWith('fac-')
       );
     }
 
     if (
       existing.folder === 'quarantine' ||
       existing.folder === 'spam' ||
+      existing.status === 'completed' ||
       finalUnitId === 'out-of-scope-spam' ||
       body.final_unit_id === 'out-of-scope-spam'
     ) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.',
-        },
-        { status: 409 }
-      );
+      const errorMsg =
+        existing.status === 'completed'
+          ? 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.'
+          : 'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.';
+      return NextResponse.json({ ok: false, error: errorMsg }, { status: 409 });
     }
 
-    const slaTier: SlaTier = body.sla_tier ?? existing.sla_tier;
     const slaMeta = getSlaMeta(slaTier);
-    const dueDateIso = computeDueDateIso(slaMeta.working_days);
+    const createdDateIso =
+      existing.created_at && /^\d{4}-\d{2}-\d{2}/.test(existing.created_at)
+        ? existing.created_at.slice(0, 10)
+        : undefined;
+    const dueDateIso = computeDueDateIso(slaMeta.working_days, createdDateIso);
     const executionType: ExecutionType = body.execution_type ?? existing.execution_type;
     const controlled = body.controlled === undefined ? existing.controlled : body.controlled ? 1 : 0;
     const derkenarAz =
@@ -95,15 +115,69 @@ export async function POST(
         : 0;
 
     const now = new Date().toISOString();
-    let regNumber = existing.reg_number;
+    let regNumber: string | null = null;
 
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (!regNumber) {
-        const nextSeq = Number(settings.last_reg_seq || '4182') + 1;
-        setSetting(db, 'last_reg_seq', String(nextSeq));
-        regNumber = `VM-${nextSeq}`;
+      const freshDoc = toPlain<DocumentRow>(
+        db.prepare('SELECT * FROM documents WHERE id = ?').get(id)
+      );
+      if (!freshDoc) {
+        db.exec('ROLLBACK');
+        return NextResponse.json({ ok: false, error: 'Sənəd tapılmadı' }, { status: 404 });
       }
+      if (
+        freshDoc.folder === 'quarantine' ||
+        freshDoc.folder === 'spam' ||
+        freshDoc.status === 'completed'
+      ) {
+        db.exec('ROLLBACK');
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              freshDoc.status === 'completed'
+                ? 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.'
+                : 'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.',
+          },
+          { status: 409 }
+        );
+      }
+
+      regNumber = freshDoc.reg_number;
+      if (!regNumber) {
+        const seqRow = toPlain<{ value: string }>(
+          db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
+        );
+        let nextSeq = Number(seqRow?.value || '4182') + 1;
+        regNumber = `VM-${nextSeq}`;
+        while (db.prepare('SELECT 1 FROM documents WHERE reg_number = ?').get(regNumber)) {
+          nextSeq += 1;
+          regNumber = `VM-${nextSeq}`;
+        }
+        setSetting(db, 'last_reg_seq', String(nextSeq));
+      }
+
+      // Check existing azdoc_inbox row to preserve in_progress status on re-approval
+      const existingAz = toPlain<{ id: number; status: 'new' | 'in_progress' | 'completed' }>(
+        db.prepare('SELECT id, status FROM azdoc_inbox WHERE doc_id = ?').get(id)
+      );
+      if (existingAz?.status === 'completed') {
+        db.exec('ROLLBACK');
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.',
+          },
+          { status: 409 }
+        );
+      }
+
+      const nextAzStatus = existingAz?.status === 'in_progress' ? 'in_progress' : 'new';
+      const nextDocStatus =
+        nextAzStatus === 'in_progress' || freshDoc.status === 'in_progress'
+          ? 'in_progress'
+          : 'sent_to_azdoc';
 
       db.prepare(
         `UPDATE documents
@@ -118,7 +192,7 @@ export async function POST(
              controlled = ?,
              derkenar_az = ?,
              folder = 'sent',
-             status = 'sent_to_azdoc',
+             status = ?,
              operator_override = ?,
              updated_at = ?
          WHERE id = ?`
@@ -133,20 +207,18 @@ export async function POST(
         executionType,
         controlled,
         derkenarAz,
+        nextDocStatus,
         operatorOverride,
         now,
         id
       );
 
       // Upsert into azdoc_inbox
-      const existingAz = toPlain<{ id: number }>(
-        db.prepare('SELECT id FROM azdoc_inbox WHERE doc_id = ?').get(id)
-      );
       if (existingAz) {
         db.prepare(
           `UPDATE azdoc_inbox
            SET reg_number = ?, unit_id = ?, co_executors_json = ?, derkenar_az = ?,
-               sla_law_article = ?, due_date_iso = ?, controlled = ?, status = 'new', updated_at = ?
+               sla_law_article = ?, due_date_iso = ?, controlled = ?, status = ?, updated_at = ?
            WHERE id = ?`
         ).run(
           regNumber,
@@ -156,6 +228,7 @@ export async function POST(
           slaMeta.law_article,
           dueDateIso,
           controlled,
+          nextAzStatus,
           now,
           existingAz.id
         );
@@ -179,15 +252,18 @@ export async function POST(
         );
       }
 
-      // Silent safe precedent memory: ONLY on clean non-quarantined, non-M216, non-confidential overrides!
+      // Silent safe precedent memory: ONLY on clean non-quarantined, non-fraud, non-spam, non-M216, non-confidential overrides!
       if (
         operatorOverride === 1 &&
-        existing.injection_detected === 0 &&
-        existing.special_category_m216 === 0 &&
-        existing.confidential === 0 &&
-        existing.m713_conflict_lock === 0
+        freshDoc.injection_detected === 0 &&
+        (freshDoc.fraud_risk_level || 'none') === 'none' &&
+        freshDoc.quarantine_released === 0 &&
+        freshDoc.ai_suggested_unit_id !== 'out-of-scope-spam' &&
+        freshDoc.special_category_m216 === 0 &&
+        freshDoc.confidential === 0 &&
+        freshDoc.m713_conflict_lock === 0
       ) {
-        const safeSummary = maskPiiLocal(existing.summary_az || existing.subject_title || '')
+        const safeSummary = maskPiiLocal(freshDoc.summary_az || freshDoc.subject_title || '')
           .maskedText.replace(/\s+/g, ' ')
           .trim()
           .slice(0, 120);
@@ -195,8 +271,11 @@ export async function POST(
           db.prepare(
             `INSERT INTO routing_memory (masked_summary, ai_unit_id, final_unit_id, sla_tier, created_at)
              VALUES (?, ?, ?, ?, ?)`
-          ).run(safeSummary, existing.ai_suggested_unit_id, finalUnitId, slaMeta.tier, now);
-          const nextMemVer = Number(settings.memory_ver || '1') + 1;
+          ).run(safeSummary, freshDoc.ai_suggested_unit_id, finalUnitId, slaMeta.tier, now);
+          const memRow = toPlain<{ value: string }>(
+            db.prepare("SELECT value FROM app_settings WHERE key = 'memory_ver'").get()
+          );
+          const nextMemVer = Number(memRow?.value || '1') + 1;
           setSetting(db, 'memory_ver', String(nextMemVer));
         }
       }
@@ -205,7 +284,7 @@ export async function POST(
         actor,
         action: operatorOverride ? 'Kargüzar düzəlişi + göndərildi' : 'AzDOC-a göndərildi',
         docId: id,
-        aiUnit: existing.ai_suggested_unit_id,
+        aiUnit: freshDoc.ai_suggested_unit_id,
         finalUnit: finalUnitId,
         operatorOverride,
         details: {

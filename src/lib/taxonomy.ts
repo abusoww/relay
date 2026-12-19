@@ -157,7 +157,9 @@ const AZ_PUBLIC_HOLIDAYS = new Set([
 ]);
 
 export function computeDueDateIso(workingDays: number, fromDateInput?: Date | string): string {
-  const start = fromDateInput ? new Date(fromDateInput) : new Date();
+  const start = fromDateInput
+    ? new Date(fromDateInput)
+    : new Date(Date.now() + 4 * 3600_000);
   const d = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
   if (workingDays <= 1) {
     // Next calendar/working day for 24h urgent
