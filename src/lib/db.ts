@@ -430,41 +430,63 @@ export function seedDemoDataset(db: DatabaseSync) {
   );
   insertVault.run('doc_arayis44', f3Mask.finHmac, extractApplicantDisplayName(f3Mask.items), JSON.stringify(f3Mask.items), minsAgo(21));
 
-  // 5. Inbox #4: arayis_skan_44.jpg (REAL anonymized 300-DPI BDU scan from organizer_data — Unsigned M.6.4 + AI 81% for low-confidence filter!)
-  const f4Text = `Bakı Dövlət Universitetinin Rektorluğuna\n\nHüquq fakültəsi tələbəsi tərəfindən təhsil aldığına dair rəsmi arayışın verilməsi barədə ərizə (real skan).\n\nTarix: 18.12.2026`;
+  // 5. Inbox #4: arayis_skan_44.jpg (REAL anonymized 300-DPI BDU scan from organizer_data — FULL verbatim OCR + real handwritten signature + AI 81% archive-vs-faculty nuance for AI <85% filter!)
+  const f4Text = `Bakı Dövlət Universitetinin rektoru Məleykə Abbaszadəyə
+Naxçıvan Dövlət Universitetinin baş müəllimi, tarix üzrə fəlsəfə doktoru Aytəkin Məmiş qızı Qəhrəmanova tərəfindən
+
+ƏRİZƏ
+
+Mən, A.M.Qəhrəmanova, 1980-1985-ci illərdə Azərbaycan Dövlət Universitetinin Kitabxanaşünaslıq və biblioqrafiya fakültəsində əyani təhsil almış və 1985-ci ildə həmin fakültənin Yüksək ixtisaslı kitabxanaçı-biblioqraf ixtisasını bitirmişəm.
+
+Hazırda pensiya təminatı ilə əlaqədar əmək stajımın yenidən araşdırılmasına zərurət yaranmışdır. Pensiya stajımın düzgün hesablanması üçün universitetdə əyani təhsil aldığım müddəti təsdiq olunması tələb olunur.
+
+Bununla əlaqədar, universitetin arxiv sənədləri əsasında 1980-1985-ci illərində əyani təhsil almağım və universiteti bitirməyim barədə rəsmi arayışın verilməsini Sizdən xahiş edirəm.
+
+Tarix: 23.11.2026
+İmza: [əlyazma imza] A.M.Qəhrəmanova`;
   const f4Mask = maskPiiLocal(f4Text);
   const f4File = ensureSeedFile(seedAssetsDir, uploadsDir, previewsDir, 'doc_arayis_skan', 'arayis_skan_44.jpg', f4Text, true);
   const f4Due = computeDueDateIso(15, '2026-12-19');
   const f4Derkenar = buildAutoDerkenarAz({
-    unitId: 'fac-huquq',
-    coExecutors: ['unit-ttiom'],
-    summaryAz: 'təhsil aldığına dair arayışın təqdim edilməsi',
+    unitId: 'unit-smis',
+    coExecutors: ['fac-ism'],
+    summaryAz: '1980–1985-ci illər üzrə əyani təhsil arxiv arayışının verilməsi',
     slaWorkingDays: 15,
     executionType: 'Cavab hazırlanmalı',
   });
   insertDoc.run(
-    'doc_arayis_skan', null, 'Təhsil arayışı müraciəti (real skan)', 'arayis_skan_44.jpg',
+    'doc_arayis_skan', null, 'Arxiv təhsil arayışı müraciəti (real skan)', 'arayis_skan_44.jpg',
     f4File.storedPath, f4File.previewPath, 'image/jpeg', 'mobile_scan', 'B', f4File.sha256, 1, '[]',
     f4Text, f4Mask.maskedText, JSON.stringify({ model: 'gemini-3-flash-preview', channel: 'B', filename: '[LOKALDA SAXLANILIB]', exif_stripped: true, masked_text: f4Mask.maskedText }),
     'inbox', 'pending_review', 'tier1_gemini', 'gemini-3-flash-preview', 1340,
-    'fac-huquq', 'unit-ttiom', 81, JSON.stringify(['təhsil aldığına dair rəsmi arayışın verilməsi']),
-    'Real BDU skan sənədi — imza aşkarlanmadı (M.6.4), kargüzar yoxlaması tövsiyə olunur',
-    'Təhsil aldığına dair arayış müraciəti',
-    'fac-huquq', JSON.stringify(['unit-ttiom']), 'STANDARD_STATUTORY', 15, 'Maddə 10.1', f4Due,
+    'unit-smis', 'fac-ism', 81, JSON.stringify(['universitetin arxiv sənədləri əsasında', 'Kitabxanaşünaslıq və biblioqrafiya fakültəsində əyani təhsil']),
+    '1980–1985-ci illər arxiv arayışı (Ümumi Şöbə / İSM fakültəsi) — kargüzar təsdiqi tövsiyə olunur',
+    '1980–1985-ci illər üzrə əyani təhsil arxiv arayışı müraciəti',
+    'unit-smis', JSON.stringify(['fac-ism']), 'STANDARD_STATUTORY', 15, 'Maddə 10.1', f4Due,
     'Cavab hazırlanmalı', 1, f4Derkenar,
-    'none_detected', null, 0, f4Mask.items.length,
+    'handwritten_detected', 'Əlyazma imza (OCR)', 0, f4Mask.items.length,
     0, 0, null, 0, 0, null, 0, null, null, 0,
     minsAgo(32), minsAgo(32)
   );
   insertVault.run('doc_arayis_skan', f4Mask.finHmac, extractApplicantDisplayName(f4Mask.items), JSON.stringify(f4Mask.items), minsAgo(32));
 
-  // 6. Inbox #5: diplom_skan_34.jpg (REAL anonymized 300-DPI BDU scanned petition from organizer_data WITH handwritten signature!)
-  const f5Text = `Bakı Dövlət Universitetinin Rektorluğuna\n\nBakalavr diplomunda adın və soyadın dəyişdirilməsi ilə bağlı rəsmi müraciət (real BDU skan sənədi).\n\nXahiş edirəm diplom məlumatlarımın şəxsiyyət vəsiqəsinə uyğun yenilənməsinə köməklik göstərəsiniz.\n\nTarix: 18.12.2026`;
+  // 6. Inbox #5: diplom_skan_34.jpg (REAL anonymized 300-DPI cursive handwritten BDU scan — FULL verbatim Gemini Vision OCR + real handwritten signature!)
+  const f5Text = `Bakı Dövlət Universitetinin rektoru Məleykə Mehdi qızı Abbaszadə xanıma
+həmin universitetin Coğrafiya fakültəsinin məzunu Quliyeva Eliza Vüqar qızı tərəfindən
+
+Ərizə
+
+Yazıb bildirmək istəyirəm ki, şəxsi məlumatlarımda edilmiş dəyişikliklə əlaqədar olaraq, əvvəlki adım Tükəzban hazırda rəsmi olaraq Eliza ilə əvəz edilmişdir. Bununla əlaqədar olaraq, Sizdən xahiş edirəm ki, ali təhsil haqqında diplomumda əvvəlki adımın hazırki rəsmi adımla əvəz olunması və diplomun yeni adımla yenidən təqdim edilməsi üçün müvafiq göstəriş verəsiniz.
+
+Tarix: 25.11.2026
+İmza: [əlyazma imza]
+Əlaqə: 051-271-11-10`;
   const f5Mask = maskPiiLocal(f5Text);
   const f5File = ensureSeedFile(seedAssetsDir, uploadsDir, previewsDir, 'doc_diplom34', 'diplom_skan_34.jpg', f5Text, true);
   const f5Derkenar = buildAutoDerkenarAz({
     unitId: 'unit-ttiom',
-    summaryAz: 'bakalavr diplomunda adın dəyişdirilməsi müraciəti',
+    coExecutors: ['fac-cografiya'],
+    summaryAz: 'ali təhsil diplomunda adın rəsmi yeni adla əvəz olunması',
     slaWorkingDays: 15,
     executionType: 'İcra üçün',
   });
@@ -473,9 +495,9 @@ export function seedDemoDataset(db: DatabaseSync) {
     f5File.storedPath, f5File.previewPath, 'image/jpeg', 'mobile_scan', 'B', f5File.sha256, 1, '[]',
     f5Text, f5Mask.maskedText, JSON.stringify({ model: 'gemini-3-flash-preview', channel: 'B', filename: '[LOKALDA SAXLANILIB]', exif_stripped: true, masked_text: f5Mask.maskedText }),
     'inbox', 'pending_review', 'tier1_gemini', 'gemini-3-flash-preview', 1180,
-    'unit-ttiom', 'unit-smis', 94, JSON.stringify(['Bakalavr diplomunda adın və soyadın dəyişdirilməsi']),
-    'Real BDU diplom skanı — əlyazma imza aşkarlandı', 'Bakalavr diplomunda ad dəyişikliyi ərizəsi',
-    'unit-ttiom', '[]', 'STANDARD_STATUTORY', 15, 'Maddə 10.1', f1Due,
+    'unit-ttiom', 'fac-cografiya', 98, JSON.stringify(['Coğrafiya fakültəsinin məzunu', 'diplomun yeni adımla yenidən təqdim edilməsi']),
+    'Əlyazma müraciət tam oxundu — Coğrafiya fakültəsi məzununun diplom ad dəyişikliyi', 'Diplomda ad dəyişikliyi ilə bağlı əlyazma ərizə',
+    'unit-ttiom', JSON.stringify(['fac-cografiya']), 'STANDARD_STATUTORY', 15, 'Maddə 10.1', f1Due,
     'İcra üçün', 1, f5Derkenar,
     'handwritten_detected', 'Əlyazma imza (OCR)', 0, f5Mask.items.length,
     0, 0, null, 0, 0, null, 0, null, null, 0,
@@ -825,7 +847,8 @@ export function seedDemoDataset(db: DatabaseSync) {
 
   // Seed clean HMAC-chained audit log rows matching 07_tehlukesizlik_audit.png
   const auditSeeds = [
-    { actor: 'Sistem', action: 'İmzasız sənəd qeyd edildi (M.6.4)', docId: 'doc_arayis_skan', aiUnit: 'fac-huquq', finalUnit: 'fac-huquq', override: 0, ts: '2026-12-19T09:10:03.000Z' },
+    { actor: 'Sistem', action: 'Əlyazma imza təsdiqləndi (OCR · M.6.4)', docId: 'doc_arayis_skan', aiUnit: 'unit-smis', finalUnit: 'unit-smis', override: 0, ts: '2026-12-19T09:10:03.000Z' },
+    { actor: 'Sistem', action: 'İmzasız sənəd qeyd edildi (M.6.4)', docId: 'doc_sorgu92', aiUnit: 'unit-pr', finalUnit: 'unit-pr', override: 0, ts: '2026-12-19T09:14:20.000Z' },
     { actor: 'A. Məmmədova', action: 'Kargüzar düzəlişi + göndərildi', docId: 'doc_vm4171', aiUnit: 'unit-ttiom', finalUnit: 'unit-hr', override: 1, ts: '2026-12-19T09:22:41.000Z' },
     { actor: 'Sistem', action: 'Pozulmuş SİMA imzası bloklandı (Fraud)', docId: 'doc_fraud_sig', aiUnit: null, finalUnit: null, override: 0, ts: '2026-12-19T09:31:10.000Z' },
     { actor: 'Sistem', action: 'Saxta Nazirlik e-poçtu bloklandı (Spoofing)', docId: 'doc_fraud_spoof', aiUnit: null, finalUnit: null, override: 0, ts: '2026-12-19T09:33:42.000Z' },

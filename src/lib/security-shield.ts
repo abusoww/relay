@@ -486,14 +486,25 @@ export function maskPiiLocal(text: string): {
       const replacements: Array<{ start: number; end: number; replacement: string }> = [];
 
       for (const rec of matchedAdRecords) {
-        const words = rec.rawValue
-          .split(/\s+/)
-          .filter((w) => w && w !== 'oğlu' && w !== 'qızı');
-        if (words.length < 2) continue;
+        const rawWords = rec.rawValue.split(/\s+/).filter(Boolean);
+        const pqIdx = rawWords.findIndex((w) => w === 'oğlu' || w === 'qızı');
+        let surname: string;
+        let given: string;
+        let patronymic: string | null = null;
 
-        const surname = words[0];
-        const given = words[1];
-        const patronymic = words.length >= 3 ? words[2] : null;
+        if (pqIdx >= 2 && pqIdx < rawWords.length - 1) {
+          // Order: "Ad Ata qızı Soyad" (e.g. "Aytəkin Məmiş qızı Qəhrəmanova")
+          given = rawWords[0];
+          patronymic = rawWords[1];
+          surname = rawWords[pqIdx + 1];
+        } else {
+          // Order: "Soyad Ad Ata oğlu/qızı" (e.g. "Əliyev Murad Rəşad oğlu")
+          const words = rawWords.filter((w) => w !== 'oğlu' && w !== 'qızı');
+          if (words.length < 2) continue;
+          surname = words[0];
+          given = words[1];
+          patronymic = words.length >= 3 ? words[2] : null;
+        }
         const gInit = escapeRegExp(given[0]);
         const sEsc = escapeRegExp(surname);
 
@@ -536,28 +547,48 @@ export function maskPiiLocal(text: string): {
       const protectedRanges = getProtectedRanges(working);
       const replacements: Array<{ start: number; end: number; replacement: string }> = [];
 
-      const anchorNameRe =
-        /(?:tələbəsi|müəllimi|əməkdaşı|vətəndaş|ərizəçi|From:|İmza:)[ \t]+([A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+(?:[ \t]+[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+){1,3}(?:[ \t]+(?:oğlu|qızı))?)/g;
+      // 8a.1 Patronymic patterns (BOTH orders: "Soyad Ad Ata oğlu/qızı" AND "Ad Ata oğlu/qızı Soyad")
+      // Note: use AZ_WORD_BOUNDARY_END instead of ASCII \b because Azerbaijani 'ı' in 'qızı' is non-ASCII!
+      const azCap = '[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+';
+      const patronymicSurnameFirstRe = new RegExp(
+        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+${azCap}[ \\t]+(?:oğlu|qızı)${AZ_WORD_BOUNDARY_END}`,
+        'g'
+      );
+      const patronymicGivenFirstRe = new RegExp(
+        `${AZ_WORD_BOUNDARY_START}${azCap}[ \\t]+${azCap}[ \\t]+(?:oğlu|qızı)[ \\t]+${azCap}${AZ_WORD_BOUNDARY_END}`,
+        'g'
+      );
+      const isRectorAddresseeContext = (idx: number): boolean => {
+        const before = working.slice(Math.max(0, idx - 32), idx).toLowerCase();
+        return /rektoru\s*(?:xanım\s*)?(?:hörmətli\s*)?$/.test(before);
+      };
+
+      const anchorNameRe = new RegExp(
+        `(?:tələbəsi|müəllimi|əməkdaşı|məzunu|doktoru|vətəndaş|ərizəçi|From:|İmza:)[ \\t]+(${azCap}(?:[ \\t]+${azCap}){1,3}(?:[ \\t]+(?:oğlu|qızı)(?:[ \\t]+${azCap})?)?)${AZ_WORD_BOUNDARY_END}`,
+        'g'
+      );
       let m: RegExpExecArray | null;
       while ((m = anchorNameRe.exec(working)) !== null) {
         const candidate = m[1].trim();
         const start = m.index + m[0].indexOf(m[1]);
         const end = start + candidate.length;
         if (overlapsRange(start, end, protectedRanges)) continue;
+        if (isRectorAddresseeContext(start)) continue;
         const words = candidate.split(/\s+/);
         if (words.every((w) => NON_NAME_CAPITALIZED_WORDS.has(w))) continue;
         replacements.push({ start, end, replacement: recordAd(candidate) });
       }
 
-      const patronymicRe =
-        /[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+[ \t]+[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+[ \t]+[A-ZƏÖÜİĞÇŞ][a-zəöüığçş]+[ \t]+(?:oğlu|qızı)\b/g;
-      while ((m = patronymicRe.exec(working)) !== null) {
-        const candidate = m[0].trim();
-        const start = m.index;
-        const end = start + candidate.length;
-        if (overlapsRange(start, end, protectedRanges)) continue;
-        if (replacements.some((r) => start < r.end && end > r.start)) continue;
-        replacements.push({ start, end, replacement: recordAd(candidate) });
+      for (const pRe of [patronymicGivenFirstRe, patronymicSurnameFirstRe]) {
+        while ((m = pRe.exec(working)) !== null) {
+          const candidate = m[0].trim();
+          const start = m.index;
+          const end = start + candidate.length;
+          if (overlapsRange(start, end, protectedRanges)) continue;
+          if (isRectorAddresseeContext(start)) continue;
+          if (replacements.some((r) => start < r.end && end > r.start)) continue;
+          replacements.push({ start, end, replacement: recordAd(candidate) });
+        }
       }
 
       applyReplacements(replacements);

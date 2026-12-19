@@ -295,6 +295,7 @@ async function main() {
     await page.getByTestId('nav-security').click();
     await page.waitForSelector('text=Zəncir bütövlüyü təsdiqlənib');
     await page.waitForSelector('[data-testid="fraud-showcase-section"]');
+    await page.waitForSelector('text=saxta_imza_419.pdf');
     const overflowSec = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
     assert.equal(overflowSec, false, 'Zero horizontal overflow at 1280x720 on Təhlükəsizlik');
     const secText = await page.textContent('body');
