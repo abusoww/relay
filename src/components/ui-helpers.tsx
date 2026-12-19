@@ -47,26 +47,23 @@ export function renderHighlightedDocumentText(
 
   for (const quote of validQuotes) {
     const next: Array<{ text: string; isQuote: boolean }> = [];
-    const qLower = quote.toLowerCase();
+    const escaped = quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(escaped, 'giu');
     for (const seg of segments) {
       if (seg.isQuote) {
         next.push(seg);
         continue;
       }
-      const lower = seg.text.toLowerCase();
+      re.lastIndex = 0;
       let cursor = 0;
-      let idx = lower.indexOf(qLower, cursor);
-      if (idx === -1) {
-        next.push(seg);
-        continue;
-      }
-      while (idx !== -1) {
-        if (idx > cursor) {
-          next.push({ text: seg.text.slice(cursor, idx), isQuote: false });
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(seg.text)) !== null) {
+        if (m.index > cursor) {
+          next.push({ text: seg.text.slice(cursor, m.index), isQuote: false });
         }
-        next.push({ text: seg.text.slice(idx, idx + quote.length), isQuote: true });
-        cursor = idx + quote.length;
-        idx = lower.indexOf(qLower, cursor);
+        next.push({ text: m[0], isQuote: true });
+        cursor = m.index + m[0].length;
+        if (m[0].length === 0) break;
       }
       if (cursor < seg.text.length) {
         next.push({ text: seg.text.slice(cursor), isQuote: false });

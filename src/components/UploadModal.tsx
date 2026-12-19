@@ -38,6 +38,9 @@ interface ScanTokenPayload {
   local_scan_url: string;
   expires_at: string;
   qr_data_url: string;
+  lan_scan_url?: string | null;
+  lan_host_label?: string | null;
+  lan_qr_data_url?: string | null;
 }
 
 function getFileIcon(filename: string) {
@@ -112,6 +115,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
   const [dragOver, setDragOver] = useState(false);
   const [items, setItems] = useState<UploadItemRow[]>([]);
   const [scanToken, setScanToken] = useState<ScanTokenPayload | null>(null);
+  const [qrMode, setQrMode] = useState<'cloud' | 'lan'>('cloud');
   const [rotatingToken, setRotatingToken] = useState(false);
   const [countdown, setCountdown] = useState('15:00');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -359,10 +363,41 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
               <span>Telefonla skan et</span>
             </div>
 
-            <div className="mt-3 bg-white p-2.5 rounded-xl border border-[#E5E7EB] shadow-sm">
-              {scanToken?.qr_data_url ? (
+            {scanToken?.lan_qr_data_url && (
+              <div className="mt-2 inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setQrMode('cloud')}
+                  className={`px-2 py-0.5 rounded-md font-medium whitespace-nowrap transition-colors ${
+                    qrMode === 'cloud'
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                      : 'text-[#6B7280] hover:text-[#111827]'
+                  }`}
+                >
+                  Bulud
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrMode('lan')}
+                  className={`px-2 py-0.5 rounded-md font-medium whitespace-nowrap transition-colors ${
+                    qrMode === 'lan'
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                      : 'text-[#6B7280] hover:text-[#111827]'
+                  }`}
+                >
+                  Lokal Wi-Fi
+                </button>
+              </div>
+            )}
+
+            <div className="mt-2.5 bg-white p-2.5 rounded-xl border border-[#E5E7EB] shadow-sm">
+              {(qrMode === 'lan' && scanToken?.lan_qr_data_url ? scanToken.lan_qr_data_url : scanToken?.qr_data_url) ? (
                 <img
-                  src={scanToken.qr_data_url}
+                  src={
+                    qrMode === 'lan' && scanToken?.lan_qr_data_url
+                      ? scanToken.lan_qr_data_url
+                      : scanToken?.qr_data_url
+                  }
                   alt="Mobil skan QR kodu"
                   className="w-[164px] h-[164px] block"
                 />
@@ -378,12 +413,14 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                 href={scanToken.local_scan_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-2.5 text-[12.5px] font-mono font-medium text-[#2563EB] hover:underline whitespace-nowrap"
+                className="mt-2.5 text-[12px] font-mono font-medium text-[#2563EB] hover:underline whitespace-nowrap"
               >
-                relay.abusov.com/scan
+                {qrMode === 'lan' && scanToken.lan_host_label
+                  ? scanToken.lan_host_label
+                  : 'relay.abusov.com/scan'}
               </a>
             ) : (
-              <span className="mt-2.5 text-[12.5px] font-mono font-medium text-[#2563EB]">
+              <span className="mt-2.5 text-[12px] font-mono font-medium text-[#2563EB]">
                 relay.abusov.com/scan
               </span>
             )}

@@ -257,19 +257,19 @@ function getPrimaryBadge(doc: DocumentSummary, forCard: boolean): SemanticBadgeM
       icon: 'shield',
     };
   }
-  if (doc.m713_conflict_lock === 1 || doc.confidential === 1) {
-    return {
-      label: 'Məxfi şikayət',
-      toneClass: 'bg-red-50 text-red-700',
-      title: 'Qanun 1308-IVQ, Maddə 7.13 — Şikayət edilən bölməyə yönləndirmək qadağandır',
-      icon: 'lock',
-    };
-  }
   if (doc.special_category_m216 === 1) {
     return {
       label: 'Yalnız lokal',
       toneClass: 'bg-purple-50 text-purple-700',
       title: 'Qanun 998-IIIQ, Maddə 2.1.6 — Xüsusi kateqoriyalı məlumat xarici AI-ya göndərilmir',
+      icon: 'lock',
+    };
+  }
+  if (doc.m713_conflict_lock === 1 || doc.confidential === 1) {
+    return {
+      label: 'Məxfi şikayət',
+      toneClass: 'bg-red-50 text-red-700',
+      title: 'Qanun 1308-IVQ, Maddə 7.13 — Şikayət edilən bölməyə yönləndirmək qadağandır',
       icon: 'lock',
     };
   }

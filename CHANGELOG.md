@@ -1,5 +1,13 @@
 # Changelog — Relay (BDU • AzDOC · Team Hash4)
 
+## [0.4.0] - 2026-12-19 (Sprint 4 & 5 Tech Freeze — 12/12 Playwright E2E, LAN+Tunnel 403 & Backup Video)
+### Security & Verification
+- Hardened `src/middleware.ts` to enforce `/scan`-only `403` isolation on **BOTH** Cloudflare Tunnel (`cf-connecting-ip`) AND non-loopback LAN Wi-Fi hosts (`172.16.x.x:3000`)
+- Added auto-detected **`Lokal Wi-Fi`** + **`Bulud`** dual QR mode inside `+ Yüklə / Skan et` (`GET /api/scan-token` & `UploadModal.tsx`) + ready-to-run `./tunnel.sh` (`--protocol http2`)
+- Added full 12-suite **`1280×720` Playwright E2E regression suite** (`npm run test:e2e`, **12/12 PASS**, 0 console/page errors, 0 horizontal overflow)
+- Fixed Unicode dotted-`İ` index offset in X-Ray yellow highlights (`ui-helpers.tsx`) and `Yalnız lokal` badge priority (`InboxWorkspace.tsx`)
+- Recorded `1280×720` H.264 backup demo video (`scripts/record-backup-video.mjs` → `demo_samples/relay_backup_demo.mp4`) and finalized submission-ready `README.md` + `docs/`
+
 ## [0.3.0] - 2026-12-19 (Sprint 3 — Dual Evaluation 50/50 Pass & Hardened Precision)
 ### Added & Verified
 - Generated 20-file (16-scenario) Hash4 Surgical & Adversarial Stress Suite (`scripts/generate-stress-suite.mjs`) + automated Dual Evaluation runner (`scripts/run-dual-eval.mjs`)

@@ -1,23 +1,33 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-// 4-Line Public Cloudflare Tunnel Isolation Guard:
-// Public internet (cf-connecting-ip present) may ONLY access /scan, /api/scan-upload, and static assets.
+// Dual-Boundary /scan-Only 403 Isolation Guard:
+// Restricts BOTH public Cloudflare Tunnel traffic (cf-connecting-ip) AND non-loopback LAN Wi-Fi
+// access (Host != localhost / 127.0.0.1 / [::1]) strictly to /scan and /api/scan-upload.
+const LOOPBACK_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
 export function middleware(request: NextRequest) {
-  const isFromPublicTunnel = Boolean(request.headers.get('cf-connecting-ip'));
-  if (!isFromPublicTunnel) return NextResponse.next();
+  const fromTunnel = Boolean(request.headers.get('cf-connecting-ip'));
+  const host = (request.headers.get('host') || '').trim();
+  const fromNonLoopbackHost = Boolean(host) && !LOOPBACK_HOST_RE.test(host);
+
+  if (!fromTunnel && !fromNonLoopbackHost) {
+    return NextResponse.next();
+  }
 
   const { pathname } = request.nextUrl;
   const isAllowed =
     pathname === '/scan' ||
     pathname === '/api/scan-upload' ||
     pathname.startsWith('/_next/static') ||
+    pathname === '/icon.svg' ||
     pathname === '/favicon.ico';
 
   if (isAllowed) return NextResponse.next();
 
   return new NextResponse(
     JSON.stringify({
-      error: 'Forbidden (403) — Relay operator console is restricted to local BDU network.',
+      error:
+        'Forbidden (403) — Relay operator console is restricted to local BDU workstation (localhost). Only /scan is reachable externally.',
     }),
     {
       status: 403,
