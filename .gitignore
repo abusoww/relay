@@ -4,3 +4,6 @@ node_modules/
 data/*.db*
 data/uploads/
 data/previews/
+data/seed_assets/
+tsconfig.tsbuildinfo
+
