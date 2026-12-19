@@ -1,0 +1,397 @@
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  buildAutoDerkenarAz,
+  computeDueDateIso,
+  getSlaMeta,
+} from './taxonomy';
+import { appendAuditLog } from './audit';
+import { enrichDocument, getSettings, setSetting, toPlain } from './db';
+import { extractDocumentFromBuffer } from './ingest';
+import { routeDocumentWithCascade } from './ai-router';
+import {
+  detectSpecialCategoryM216,
+  maskPiiLocal,
+  scanPromptInjection,
+} from './security-shield';
+import type {
+  DocFolder,
+  DocStatus,
+  DocumentRow,
+  DocumentSummary,
+  ExecutionType,
+  SignatureStatus,
+} from './types';
+
+export async function processAndStoreDocument(params: {
+  db: DatabaseSync;
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType?: string;
+  sourceChannel: 'web_upload' | 'mobile_scan' | 'api_upload';
+}): Promise<DocumentSummary> {
+  const { db, buffer, originalFilename, mimeType, sourceChannel } = params;
+  const now = new Date().toISOString();
+
+  // 1. Hardened local extraction (magic-byte dispatch, pdfsig, image-only DOCX, EML attachments)
+  const ingested = await extractDocumentFromBuffer({
+    buffer,
+    originalFilename,
+    mimeType,
+  });
+
+  // Check duplicate SHA-256 against existing documents
+  const dupRow = toPlain<{ id: string }>(
+    db
+      .prepare('SELECT id FROM documents WHERE file_sha256 = ? ORDER BY created_at DESC LIMIT 1')
+      .get(ingested.fileSha256)
+  );
+  const duplicateOfDocId = dupRow?.id ?? null;
+
+  // Handle corrupt/empty/unsupported files gracefully (ZERO HTTP 500!)
+  if (ingested.corruptWarningAz) {
+    const due = computeDueDateIso(15);
+    const derkenar = 'Fayl avtomatik oxuna bilmədi — kargüzar tərəfindən əl ilə yoxlanılıb yönləndirilməlidir.';
+    db.prepare(
+      `INSERT INTO documents (
+        id, reg_number, subject_title, original_filename, stored_file_path, preview_image_path,
+        mime_type, source_channel, processing_channel, file_sha256, page_count, attachments_json,
+        extracted_text_original, extracted_text_masked, last_ai_payload_json,
+        folder, status, ai_provider_tier, ai_model_used, ai_latency_ms,
+        ai_suggested_unit_id, ai_secondary_unit_id, ai_confidence, evidence_quotes_json,
+        reason_az, summary_az, final_unit_id, co_executors_json, sla_tier, sla_working_days,
+        sla_law_article, due_date_iso, execution_type, controlled, derkenar_az,
+        signature_status, signature_issuer, signature_is_test_ca, pii_count,
+        special_category_m216, m713_conflict_lock, m713_blocked_unit_id, confidential,
+        injection_detected, injection_reason, quarantine_released, duplicate_of_doc_id,
+        repeat_appeal_of_doc_id, operator_override, created_at, updated_at
+      ) VALUES (
+        ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        'inbox', 'needs_manual_review', 'tier3_offline', 'corrupt-file-guard', 1,
+        'unit-smis', NULL, 0, '[]', ?, ?, 'unit-smis', '[]', 'STANDARD_STATUTORY', 15,
+        'Maddə 10.1', ?, 'İcra üçün', 1, ?,
+        ?, ?, ?, 0, 0, 0, NULL, 0, 0, NULL, 0, ?, NULL, 0, ?, ?
+      )`
+    ).run(
+      ingested.docId,
+      `${originalFilename} — Əl ilə yoxlama`,
+      originalFilename,
+      ingested.storedFilePath,
+      ingested.previewImagePath,
+      ingested.mimeType,
+      sourceChannel,
+      ingested.processingChannel,
+      ingested.fileSha256,
+      ingested.pageCount,
+      JSON.stringify(ingested.attachments),
+      ingested.corruptWarningAz,
+      ingested.corruptWarningAz,
+      JSON.stringify({ blocked: true, reason: ingested.corruptWarningAz }),
+      ingested.corruptWarningAz,
+      ingested.corruptWarningAz,
+      due,
+      derkenar,
+      ingested.signatureStatus,
+      ingested.signatureIssuer,
+      ingested.signatureIsTestCa ? 1 : 0,
+      duplicateOfDocId,
+      now,
+      now
+    );
+
+    appendAuditLog(db, {
+      actor: 'Sistem',
+      action: 'Oxunmayan fayl əl ilə yoxlamaya yönləndirildi',
+      docId: ingested.docId,
+      aiUnit: 'unit-smis',
+      finalUnit: 'unit-smis',
+      details: { reason: ingested.corruptWarningAz },
+    });
+
+    const row = toPlain<DocumentRow>(
+      db.prepare('SELECT * FROM documents WHERE id = ?').get(ingested.docId)
+    )!;
+    return enrichDocument(row);
+  }
+
+  // 2. Local Security Shield: PII Masking, M.2.1.6 Check, Prompt-Injection Pre-Scan
+  const preTextForM216 = `${originalFilename}\n${ingested.extractedTextOriginal}`;
+  const m216Pre = detectSpecialCategoryM216(preTextForM216);
+  const piiPre = maskPiiLocal(ingested.extractedTextOriginal);
+  const sourceHint =
+    ingested.processingChannel === 'B'
+      ? 'scan'
+      : ingested.mimeType === 'message/rfc822'
+        ? 'email'
+        : ingested.mimeType === 'application/pdf'
+          ? 'pdf'
+          : 'docx';
+  const injPre = scanPromptInjection(piiPre.maskedText, sourceHint);
+
+  // 3. 4-Tier AI Cascade (with pre-cloud M.2.1.6 hard block, fail-closed On-Prem, Tier 0 cache, Gemini, Cloudflare, Offline)
+  const routed = await routeDocumentWithCascade({
+    db,
+    docId: ingested.docId,
+    originalFilename,
+    processingChannel: ingested.processingChannel,
+    extractedTextOriginal: ingested.extractedTextOriginal,
+    maskedText: piiPre.maskedText,
+    signatureHint: ingested.signatureStatus,
+    visionImagePaths: ingested.visionImagePaths,
+    m216PreTriggered: m216Pre.triggered,
+    injectionPreDetected: injPre.detected,
+    injectionPreReason: injPre.reasonAz,
+    xmlWrapped: injPre.xmlWrapped,
+    xmlNonce: injPre.nonce,
+  });
+
+  // Merge post-OCR text & PII results if Channel B
+  const finalOriginalText =
+    ingested.processingChannel === 'B' && routed.postOcrOriginalText
+      ? routed.postOcrOriginalText
+      : ingested.extractedTextOriginal;
+  const finalMaskedText =
+    ingested.processingChannel === 'B' && routed.postOcrMaskedText !== undefined
+      ? routed.postOcrMaskedText
+      : piiPre.maskedText;
+  const finalPiiItems =
+    ingested.processingChannel === 'B' && routed.postOcrPiiItems
+      ? routed.postOcrPiiItems
+      : piiPre.items;
+  const finalPiiCount = finalPiiItems.length;
+  const finalFinHmac =
+    ingested.processingChannel === 'B'
+      ? routed.postOcrFinHmac ?? piiPre.finHmac
+      : piiPre.finHmac;
+
+  // Check M.8.1.5 Repeat Appeal via salted local HMAC(FIN)
+  let repeatAppealOfDocId: string | null = null;
+  if (finalFinHmac) {
+    const prev = toPlain<{ doc_id: string }>(
+      db
+        .prepare('SELECT doc_id FROM pii_vault WHERE fin_hmac = ? ORDER BY created_at DESC LIMIT 1')
+        .get(finalFinHmac)
+    );
+    if (prev && prev.doc_id !== ingested.docId) {
+      repeatAppealOfDocId = prev.doc_id;
+    }
+  }
+
+  // Final signature status (for Channel B scans without PKCS#7, use Vision handwritten detection)
+  let finalSigStatus: SignatureStatus = ingested.signatureStatus;
+  let finalSigIssuer: string | null = ingested.signatureIssuer;
+  if (
+    ingested.processingChannel === 'B' &&
+    finalSigStatus === 'none_detected' &&
+    routed.output.handwritten_signature_detected
+  ) {
+    finalSigStatus = 'handwritten_detected';
+    finalSigIssuer = 'Əlyazma imza (OCR)';
+  }
+
+  // Determine Folder & Status
+  const isSpam =
+    !routed.injectionDetected &&
+    (routed.output.unit_id === 'out-of-scope-spam' || !routed.output.is_bdu_relevant);
+  let folder: DocFolder = 'inbox';
+  let status: DocStatus = 'pending_review';
+  if (routed.injectionDetected) {
+    folder = 'quarantine';
+    status = 'quarantined';
+  } else if (isSpam) {
+    folder = 'spam';
+    status = 'spam';
+  } else if (routed.failClosedManualReview) {
+    folder = 'inbox';
+    status = 'needs_manual_review';
+  }
+
+  const slaMeta = getSlaMeta(routed.output.sla_tier);
+  const dueDateIso = computeDueDateIso(slaMeta.working_days);
+  const executionType: ExecutionType =
+    routed.output.sla_tier === 'IMMEDIATE_24H' || routed.output.sla_tier === 'STANDARD_STATUTORY'
+      ? 'Cavab hazırlanmalı'
+      : 'İcra üçün';
+
+  const derkenarAz =
+    routed.output.derkenar_az?.trim() ||
+    buildAutoDerkenarAz({
+      unitId: routed.output.unit_id,
+      coExecutors: routed.output.co_executors,
+      summaryAz: routed.output.summary_az,
+      slaWorkingDays: slaMeta.working_days,
+      executionType,
+      m713Lock: routed.m713Locked,
+    });
+
+  const subjectTitle =
+    routed.output.subject_title_az?.trim() ||
+    routed.output.summary_az?.slice(0, 72) ||
+    originalFilename;
+
+  db.prepare(
+    `INSERT INTO documents (
+      id, reg_number, subject_title, original_filename, stored_file_path, preview_image_path,
+      mime_type, source_channel, processing_channel, file_sha256, page_count, attachments_json,
+      extracted_text_original, extracted_text_masked, last_ai_payload_json,
+      folder, status, ai_provider_tier, ai_model_used, ai_latency_ms,
+      ai_suggested_unit_id, ai_secondary_unit_id, ai_confidence, evidence_quotes_json,
+      reason_az, summary_az, final_unit_id, co_executors_json, sla_tier, sla_working_days,
+      sla_law_article, due_date_iso, execution_type, controlled, derkenar_az,
+      signature_status, signature_issuer, signature_is_test_ca, pii_count,
+      special_category_m216, m713_conflict_lock, m713_blocked_unit_id, confidential,
+      injection_detected, injection_reason, quarantine_released, duplicate_of_doc_id,
+      repeat_appeal_of_doc_id, operator_override, created_at, updated_at
+    ) VALUES (
+      ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      0, ?, ?, 0, ?, ?
+    )`
+  ).run(
+    ingested.docId,
+    subjectTitle,
+    originalFilename,
+    ingested.storedFilePath,
+    ingested.previewImagePath,
+    ingested.mimeType,
+    sourceChannel,
+    ingested.processingChannel,
+    ingested.fileSha256,
+    ingested.pageCount,
+    JSON.stringify(ingested.attachments),
+    finalOriginalText,
+    finalMaskedText,
+    JSON.stringify(routed.lastAiPayload),
+    folder,
+    status,
+    routed.providerTier,
+    routed.modelUsed,
+    routed.latencyMs,
+    routed.output.unit_id,
+    routed.output.secondary_unit_id,
+    routed.output.confidence,
+    JSON.stringify(routed.output.evidence_quotes_az),
+    routed.output.reason_az,
+    routed.output.summary_az,
+    routed.output.unit_id,
+    JSON.stringify(routed.output.co_executors),
+    slaMeta.tier,
+    slaMeta.working_days,
+    slaMeta.law_article,
+    dueDateIso,
+    executionType,
+    isSpam ? 0 : 1,
+    derkenarAz,
+    finalSigStatus,
+    finalSigIssuer,
+    ingested.signatureIsTestCa ? 1 : 0,
+    finalPiiCount,
+    routed.m216Triggered ? 1 : 0,
+    routed.m713Locked ? 1 : 0,
+    routed.m713BlockedUnitId,
+    routed.confidential ? 1 : 0,
+    routed.injectionDetected ? 1 : 0,
+    routed.injectionReason,
+    duplicateOfDocId,
+    repeatAppealOfDocId,
+    now,
+    now
+  );
+
+  db.prepare(
+    `INSERT OR REPLACE INTO pii_vault (doc_id, fin_hmac, pii_map_json, created_at)
+     VALUES (?, ?, ?, ?)`
+  ).run(ingested.docId, finalFinHmac, JSON.stringify(finalPiiItems), now);
+
+  // Write contextual Audit Log entry
+  let auditAction = 'Yeni sənəd təsnif edildi';
+  if (routed.injectionDetected) {
+    auditAction = 'Karantinə alındı (Gizli əmr)';
+  } else if (routed.m216Triggered) {
+    auditAction = 'Yalnız lokal işləndi (M.2.1.6)';
+  } else if (routed.m713Locked) {
+    auditAction = 'Məxfi şikayət qorundu (M.7.13)';
+  } else if (isSpam) {
+    auditAction = 'Spam / Kənar olaraq ayrıldı';
+  } else if (finalSigStatus === 'none_detected') {
+    auditAction = 'İmzasız sənəd qeyd edildi (M.6.4)';
+  }
+
+  appendAuditLog(db, {
+    actor: 'Sistem',
+    action: auditAction,
+    docId: ingested.docId,
+    aiUnit: routed.m713Locked && routed.m713BlockedUnitId ? routed.m713BlockedUnitId : routed.output.unit_id,
+    finalUnit: routed.injectionDetected ? null : routed.output.unit_id,
+    details: {
+      channel: ingested.processingChannel,
+      tier: routed.providerTier,
+      model: routed.modelUsed,
+      extension_mismatch_repaired: ingested.extensionMismatchRepaired,
+      pii_count: finalPiiCount,
+    },
+  });
+
+  // Safe Auto-Route ONLY if explicitly enabled in Settings AND passes ALL safety invariants!
+  const settings = getSettings(db);
+  const canAutoRoute =
+    settings.auto_route_enabled === 'true' &&
+    folder === 'inbox' &&
+    status === 'pending_review' &&
+    !routed.injectionDetected &&
+    !routed.m216Triggered &&
+    !routed.m713Locked &&
+    !routed.confidential &&
+    finalSigStatus !== 'none_detected' &&
+    finalSigStatus !== 'sig_tampered_or_partial' &&
+    routed.output.confidence >= 88 &&
+    !isSpam;
+
+  if (canAutoRoute) {
+    const nextSeq = Number(settings.last_reg_seq || '4182') + 1;
+    const regNumber = `VM-${nextSeq}`;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      setSetting(db, 'last_reg_seq', String(nextSeq));
+      db.prepare(
+        `UPDATE documents SET reg_number = ?, folder = 'sent', status = 'sent_to_azdoc', updated_at = ? WHERE id = ?`
+      ).run(regNumber, now, ingested.docId);
+      db.prepare(
+        `INSERT INTO azdoc_inbox (doc_id, reg_number, unit_id, co_executors_json, derkenar_az, sla_law_article, due_date_iso, controlled, status, delivered_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?)`
+      ).run(
+        ingested.docId,
+        regNumber,
+        routed.output.unit_id,
+        JSON.stringify(routed.output.co_executors),
+        derkenarAz,
+        slaMeta.law_article,
+        dueDateIso,
+        now,
+        now
+      );
+      appendAuditLog(db, {
+        actor: 'Avto',
+        action: 'Avto-yönləndirmə ilə AzDOC-a göndərildi',
+        docId: ingested.docId,
+        aiUnit: routed.output.unit_id,
+        finalUnit: routed.output.unit_id,
+        details: { reg_number: regNumber },
+        inTransaction: true,
+      });
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+
+  const finalRow = toPlain<DocumentRow>(
+    db.prepare('SELECT * FROM documents WHERE id = ?').get(ingested.docId)
+  )!;
+  return enrichDocument(finalRow);
+}
