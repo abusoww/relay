@@ -5,10 +5,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
+  ExternalLink,
   FileText,
+  Image as ImageIcon,
   Inbox,
   Loader2,
   Search,
@@ -185,6 +188,7 @@ function AzdocSandboxContent() {
 
   const [data, setData] = useState<AzdocInboxResponse | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [docViewMode, setDocViewMode] = useState<'text' | 'page'>('text');
   const [loading, setLoading] = useState<boolean>(true);
   const [updatingStatus, setUpdatingStatus] = useState<'in_progress' | 'completed' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -304,20 +308,49 @@ function AzdocSandboxContent() {
     loadInbox({ withDeepLink: Boolean(deepDocId) && !deepLinkHandledRef.current });
   }, [loadInbox, deepDocId]);
 
-  const items = data?.items ?? [];
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
   const selected = useMemo(
     () => items.find((it) => it.id === selectedId) ?? items[0] ?? null,
     [items, selectedId]
   );
 
-  const departments = data?.departments ?? [];
+  useEffect(() => {
+    setDocViewMode('text');
+  }, [selected?.id]);
+
+  const departments = useMemo(() => data?.departments ?? [], [data?.departments]);
+  const unitCounts = useMemo(() => data?.unit_counts ?? {}, [data?.unit_counts]);
+
+  const { activeUnitCount, emptyUnitCount } = useMemo(() => {
+    let active = 0;
+    for (const dept of departments) {
+      if ((unitCounts[dept.id]?.inbox ?? 0) > 0) {
+        active += 1;
+      }
+    }
+    return {
+      activeUnitCount: active,
+      emptyUnitCount: Math.max(0, departments.length - active),
+    };
+  }, [departments, unitCounts]);
+
   const filteredDepartments = useMemo(() => {
     const q = unitFilter.trim().toLowerCase();
-    if (!q) return departments;
+    if (!q) {
+      return [...departments].sort((a, b) => {
+        const countA = unitCounts[a.id]?.inbox ?? 0;
+        const countB = unitCounts[b.id]?.inbox ?? 0;
+        const hasA = countA > 0 ? 1 : 0;
+        const hasB = countB > 0 ? 1 : 0;
+        if (hasA !== hasB) return hasB - hasA;
+        if (countA !== countB) return countB - countA;
+        return a.name_az.localeCompare(b.name_az, 'az');
+      });
+    }
     return departments.filter(
       (d) => d.name_az.toLowerCase().includes(q) || d.id.toLowerCase().includes(q)
     );
-  }, [departments, unitFilter]);
+  }, [departments, unitFilter, unitCounts]);
 
   const handleSelectUnit = (newUnitId: string) => {
     deepLinkHandledRef.current = true;
@@ -356,21 +389,121 @@ function AzdocSandboxContent() {
 
   const activeUnit = data?.unit;
   const activeCounts = data?.active_counts ?? { inbox: 0, completed: 0, total: 0 };
-  const unitCounts = data?.unit_counts ?? {};
   const badgeMeta = getUnitBadgeMeta(activeUnit);
 
   return (
     <div className="h-screen w-full bg-[#0E0F12] text-[#E5E7EB] flex flex-col overflow-hidden">
       {/* Top Bar (52px) */}
-      <header className="h-[52px] shrink-0 bg-[#141519] border-b border-[#262933] px-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 shrink-0 min-w-[196px]">
-          <span className="text-[16px] font-bold tracking-tight text-white">AZDOC</span>
-          <span className="bg-[#72B7EB]/15 text-[#72B7EB] border border-[#72B7EB]/30 text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
-            PRO
-          </span>
+      <header className="relative z-30 h-[52px] shrink-0 bg-[#141519] border-b border-[#262933] px-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[16px] font-bold tracking-tight text-white whitespace-nowrap">
+              AZDOC
+            </span>
+            <span className="bg-[#72B7EB]/15 text-[#72B7EB] border border-[#72B7EB]/30 text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
+              PRO
+            </span>
+          </div>
+
+          {/* Top-Bar 36-Unit BDU Department Inbox Selector */}
+          <div
+            ref={dropdownRef}
+            data-testid="azdoc-topbar-unit-selector"
+            className="relative shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => setDropdownOpen((o) => !o)}
+              className="h-[36px] min-w-[235px] max-w-[300px] bg-[#1B1D23] hover:bg-[#22252E] border border-[#72B7EB]/40 rounded-lg px-3 text-left text-[12.5px] font-medium text-white flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Building2 size={14} strokeWidth={1.75} className="text-[#72B7EB] shrink-0" />
+                <span className="truncate">{activeUnit?.name_az || 'Fizika fakültəsi'}</span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <span className="bg-[#72B7EB]/20 text-[#72B7EB] text-[11px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                  {activeCounts.inbox}
+                </span>
+                <ChevronDown
+                  size={14}
+                  strokeWidth={1.75}
+                  className={`text-[#9CA3AF] shrink-0 transition-transform ${
+                    dropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
+            </button>
+
+            {dropdownOpen && (
+              <div className="absolute left-0 mt-1.5 w-[340px] bg-[#1B1D23] border border-[#262933] rounded-xl shadow-2xl z-50 overflow-hidden relay-modal-in">
+                <div className="p-2.5 border-b border-[#262933] space-y-2">
+                  <p className="text-[11px] font-semibold text-[#9CA3AF] px-0.5">
+                    BDU Bölmə Qutuları (36 bölmə)
+                  </p>
+                  <div className="relative flex items-center">
+                    <Search
+                      size={12}
+                      strokeWidth={1.75}
+                      className="absolute left-2.5 text-[#6B7280] pointer-events-none"
+                    />
+                    <input
+                      type="text"
+                      value={unitFilter}
+                      onChange={(e) => setUnitFilter(e.target.value)}
+                      placeholder="Bölmə axtar..."
+                      autoFocus
+                      className="w-full bg-[#141519] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-lg pl-7 pr-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#6B7280]"
+                    />
+                  </div>
+                </div>
+                <div className="max-h-[296px] overflow-y-auto p-1 space-y-0.5">
+                  {filteredDepartments.length === 0 ? (
+                    <div className="px-2.5 py-3 text-[11.5px] text-[#6B7280] text-center">
+                      Bölmə tapılmadı
+                    </div>
+                  ) : (
+                    filteredDepartments.map((dept) => {
+                      const c = unitCounts[dept.id]?.inbox ?? 0;
+                      const isSelected = dept.id === unitId;
+                      return (
+                        <button
+                          key={dept.id}
+                          type="button"
+                          onClick={() => handleSelectUnit(dept.id)}
+                          className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-[#72B7EB]/15 text-[#72B7EB] font-medium'
+                              : 'text-[#D1D5DB] hover:bg-[#262933]/70'
+                          }`}
+                        >
+                          <span className="truncate">{dept.name_az}</span>
+                          <span
+                            className={`text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                              c > 0
+                                ? 'bg-[#72B7EB]/20 text-[#72B7EB] font-semibold'
+                                : 'text-[#6B7280]'
+                            }`}
+                          >
+                            {c}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {unitFilter.trim() === '' && departments.length > 0 && (
+                  <div className="border-t border-[#262933] px-3 py-1.5 text-[10.5px] text-[#6B7280] flex items-center justify-between">
+                    <span>
+                      {activeUnitCount} aktiv · {emptyUnitCount} boş bölmə
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex-1 max-w-[460px]">
+        <div className="flex-1 min-w-0 max-w-[360px]">
           <div className="relative flex items-center">
             <Search
               size={14}
@@ -387,7 +520,7 @@ function AzdocSandboxContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="bg-[#1B1D23] border border-[#262933] rounded-full px-3 py-1.5 text-[12px] text-[#D1D5DB] flex items-center gap-2 whitespace-nowrap shrink-0">
             <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
             <span>Test Mühiti · BDU</span>
@@ -404,146 +537,66 @@ function AzdocSandboxContent() {
 
       {/* Main 3-Pane Body */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Sidebar (216px) */}
-        <aside className="w-[216px] shrink-0 bg-[#141519] border-r border-[#262933] flex flex-col justify-between p-3">
-          <div className="space-y-4">
-            {/* Unit Switcher */}
-            <div ref={dropdownRef} className="relative">
-              <p className="text-[11px] font-medium text-[#9CA3AF] mb-1.5 px-0.5">
-                Aktiv bölmə (36 BDU bölməsi)
-              </p>
-              <button
-                type="button"
-                onClick={() => setDropdownOpen((o) => !o)}
-                className="w-full bg-[#1B1D23] hover:bg-[#22252E] border border-[#262933] rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white flex items-center justify-between gap-2 transition-colors"
-              >
-                <span className="truncate">{activeUnit?.name_az || 'Fizika fakültəsi'}</span>
-                <ChevronDown
-                  size={14}
+        {/* Left Sidebar (196px) */}
+        <aside className="w-[196px] shrink-0 bg-[#141519] border-r border-[#262933] flex flex-col justify-between p-3">
+          {/* ONLY 2 Navigation Buttons */}
+          <nav className="space-y-1">
+            <button
+              type="button"
+              onClick={() => handleTabChange('inbox')}
+              className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                tab === 'inbox'
+                  ? 'bg-[#1B1D23] border border-[#262933] text-white'
+                  : 'text-[#9CA3AF] hover:bg-[#1B1D23]/60 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Inbox
+                  size={15}
                   strokeWidth={1.75}
-                  className={`text-[#9CA3AF] shrink-0 transition-transform ${
-                    dropdownOpen ? 'rotate-180' : ''
-                  }`}
+                  className={tab === 'inbox' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
                 />
-              </button>
-
-              {dropdownOpen && (
-                <div className="absolute left-0 right-0 mt-1.5 bg-[#1B1D23] border border-[#262933] rounded-xl shadow-2xl z-40 overflow-hidden">
-                  <div className="p-2 border-b border-[#262933]">
-                    <div className="relative flex items-center">
-                      <Search
-                        size={12}
-                        strokeWidth={1.75}
-                        className="absolute left-2.5 text-[#6B7280] pointer-events-none"
-                      />
-                      <input
-                        type="text"
-                        value={unitFilter}
-                        onChange={(e) => setUnitFilter(e.target.value)}
-                        placeholder="Bölmə axtar..."
-                        autoFocus
-                        className="w-full bg-[#141519] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-lg pl-7 pr-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#6B7280]"
-                      />
-                    </div>
-                  </div>
-                  <div className="max-h-[260px] overflow-y-auto p-1 space-y-0.5">
-                    {filteredDepartments.length === 0 ? (
-                      <div className="px-2.5 py-3 text-[11.5px] text-[#6B7280] text-center">
-                        Bölmə tapılmadı
-                      </div>
-                    ) : (
-                      filteredDepartments.map((dept) => {
-                        const c = unitCounts[dept.id]?.inbox ?? 0;
-                        const isSelected = dept.id === unitId;
-                        return (
-                          <button
-                            key={dept.id}
-                            type="button"
-                            onClick={() => handleSelectUnit(dept.id)}
-                            className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] flex items-center justify-between gap-2 transition-colors ${
-                              isSelected
-                                ? 'bg-[#72B7EB]/15 text-[#72B7EB] font-medium'
-                                : 'text-[#D1D5DB] hover:bg-[#262933]/70'
-                            }`}
-                          >
-                            <span className="truncate">{dept.name_az}</span>
-                            <span
-                              className={`text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                                c > 0
-                                  ? 'bg-[#72B7EB]/20 text-[#72B7EB] font-semibold'
-                                  : 'text-[#6B7280]'
-                              }`}
-                            >
-                              {c}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* ONLY 2 Navigation Buttons */}
-            <nav className="space-y-1">
-              <button
-                type="button"
-                onClick={() => handleTabChange('inbox')}
-                className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                <span>Gələnlər</span>
+              </span>
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                   tab === 'inbox'
-                    ? 'bg-[#1B1D23] border border-[#262933] text-white'
-                    : 'text-[#9CA3AF] hover:bg-[#1B1D23]/60 border border-transparent'
+                    ? 'bg-[#72B7EB] text-[#0E0F12]'
+                    : 'bg-[#262933] text-[#9CA3AF]'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Inbox
-                    size={15}
-                    strokeWidth={1.75}
-                    className={tab === 'inbox' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
-                  />
-                  <span>Gələnlər</span>
-                </span>
-                <span
-                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                    tab === 'inbox'
-                      ? 'bg-[#72B7EB] text-[#0E0F12]'
-                      : 'bg-[#262933] text-[#9CA3AF]'
-                  }`}
-                >
-                  {activeCounts.inbox}
-                </span>
-              </button>
+                {activeCounts.inbox}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => handleTabChange('completed')}
-                className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
+            <button
+              type="button"
+              onClick={() => handleTabChange('completed')}
+              className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                tab === 'completed'
+                  ? 'bg-[#1B1D23] border border-[#262933] text-white'
+                  : 'text-[#9CA3AF] hover:bg-[#1B1D23]/60 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2
+                  size={15}
+                  strokeWidth={1.75}
+                  className={tab === 'completed' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
+                />
+                <span>Tamamlananlar</span>
+              </span>
+              <span
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                   tab === 'completed'
-                    ? 'bg-[#1B1D23] border border-[#262933] text-white'
-                    : 'text-[#9CA3AF] hover:bg-[#1B1D23]/60 border border-transparent'
+                    ? 'bg-[#72B7EB] text-[#0E0F12]'
+                    : 'text-[#6B7280]'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <CheckCircle2
-                    size={15}
-                    strokeWidth={1.75}
-                    className={tab === 'completed' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
-                  />
-                  <span>Tamamlananlar</span>
-                </span>
-                <span
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                    tab === 'completed'
-                      ? 'bg-[#72B7EB] text-[#0E0F12]'
-                      : 'text-[#6B7280]'
-                  }`}
-                >
-                  {activeCounts.completed}
-                </span>
-              </button>
-            </nav>
-          </div>
+                {activeCounts.completed}
+              </span>
+            </button>
+          </nav>
 
           {/* Bottom Unit Badge */}
           <div className="pt-3 border-t border-[#262933] flex items-center gap-2.5 px-1">
@@ -675,7 +728,11 @@ function AzdocSandboxContent() {
                     type="button"
                     disabled={updatingStatus !== null || selected.status === 'in_progress'}
                     onClick={() => handleUpdateStatus('in_progress')}
-                    className="bg-[#72B7EB] hover:bg-[#5CA8E4] disabled:opacity-50 text-[#0E0F12] text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5"
+                    className={`text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                      selected.status === 'in_progress'
+                        ? 'bg-[#1B1D23] border border-[#262933] text-[#6B7280] cursor-default'
+                        : 'bg-[#72B7EB] hover:bg-[#5CA8E4] border border-transparent disabled:opacity-50 text-[#0E0F12]'
+                    }`}
                   >
                     {updatingStatus === 'in_progress' && (
                       <Loader2 size={13} strokeWidth={2} className="animate-spin" />
@@ -687,7 +744,11 @@ function AzdocSandboxContent() {
                     type="button"
                     disabled={updatingStatus !== null || selected.status === 'completed'}
                     onClick={() => handleUpdateStatus('completed')}
-                    className="bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-300 border border-emerald-500/30 text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5"
+                    className={`text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                      selected.status === 'in_progress'
+                        ? 'bg-emerald-500 hover:bg-emerald-400 border border-emerald-400/40 text-[#0E0F12] shadow-sm shadow-emerald-500/20 disabled:opacity-50'
+                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-300 border border-emerald-500/30'
+                    }`}
                   >
                     {updatingStatus === 'completed' ? (
                       <Loader2 size={13} strokeWidth={2} className="animate-spin" />
@@ -702,19 +763,97 @@ function AzdocSandboxContent() {
               {/* 2-Column Inner Workspace */}
               <div className="flex-1 min-h-0 flex overflow-hidden">
                 {/* Left: Byte-Immutable A4 Sheet + Integrity Bar */}
-                <div className="flex-1 min-w-0 overflow-y-auto p-6 flex flex-col items-center">
+                <div className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col items-center">
                   <div className="w-full max-w-[660px] flex flex-col gap-3">
-                    <div className="bg-white text-[#111827] rounded-xl p-8 md:p-10 shadow-xl min-h-[540px]">
-                      {selected.processing_channel === 'B' && selected.preview_image_path && (
-                        <div className="mb-6">
-                          <img
-                            src={`/api/documents/${selected.doc_id}/preview`}
-                            alt={selected.original_filename}
-                            className="w-full max-h-[420px] object-contain rounded-lg border border-gray-200 bg-gray-50"
+                    {/* A4 Sheet View Toggle Row */}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="inline-flex items-center rounded-lg bg-[#141519] border border-[#262933] p-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDocViewMode('text')}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            docViewMode === 'text'
+                              ? 'bg-[#1B1D23] text-white border border-[#262933]'
+                              : 'text-[#9CA3AF] hover:text-[#E5E7EB] border border-transparent'
+                          }`}
+                        >
+                          <FileText
+                            size={13}
+                            strokeWidth={1.75}
+                            className={
+                              docViewMode === 'text' ? 'text-[#72B7EB]' : 'text-[#6B7280]'
+                            }
                           />
-                        </div>
+                          <span>Sənəd Mətni</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDocViewMode('page')}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            docViewMode === 'page'
+                              ? 'bg-[#1B1D23] text-white border border-[#262933]'
+                              : 'text-[#9CA3AF] hover:text-[#E5E7EB] border border-transparent'
+                          }`}
+                        >
+                          <ImageIcon
+                            size={13}
+                            strokeWidth={1.75}
+                            className={
+                              docViewMode === 'page' ? 'text-[#72B7EB]' : 'text-[#6B7280]'
+                            }
+                          />
+                          <span>Orijinal Səhifə</span>
+                        </button>
+                      </div>
+
+                      <a
+                        href={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#9CA3AF] hover:text-[#72B7EB] whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <ExternalLink size={12} strokeWidth={1.75} className="shrink-0" />
+                        <span>Orijinal faylı aç</span>
+                      </a>
+                    </div>
+
+                    <div className="bg-white text-[#111827] rounded-xl p-7 shadow-xl min-h-[340px]">
+                      {docViewMode === 'page' ? (
+                        selected.processing_channel === 'B' ||
+                        selected.preview_image_path ||
+                        selected.original_filename.toLowerCase().endsWith('.pdf') ? (
+                          <img
+                            src={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?page_img=1`}
+                            alt={selected.original_filename}
+                            className="w-full max-h-[460px] object-contain rounded-lg border border-gray-200 bg-gray-50"
+                          />
+                        ) : (
+                          <>
+                            <div className="mb-6 pb-4 border-b border-gray-200 flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="h-8 w-8 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-600 shrink-0">
+                                  <FileText size={15} strokeWidth={1.75} />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-500">
+                                    Orijinal Fayl
+                                  </p>
+                                  <p className="text-[13px] font-semibold text-gray-900 truncate">
+                                    {selected.original_filename}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[11px] font-mono text-gray-600 whitespace-nowrap shrink-0">
+                                {selected.original_filename.split('.').pop()?.toUpperCase() ||
+                                  'FAYL'}
+                              </span>
+                            </div>
+                            {renderA4DocumentBody(selected.extracted_text_original)}
+                          </>
+                        )
+                      ) : (
+                        renderA4DocumentBody(selected.extracted_text_original)
                       )}
-                      {renderA4DocumentBody(selected.extracted_text_original)}
                     </div>
 
                     <div className="bg-emerald-950/50 border border-emerald-500/30 rounded-lg px-3.5 py-2 flex items-center justify-between gap-3 text-[12px] text-emerald-300">
@@ -788,8 +927,8 @@ function AzdocSandboxContent() {
                   </div>
 
                   <div className="bg-[#1B1D23] border border-[#262933] rounded-xl p-4 space-y-2">
-                    <p className="text-[10px] font-bold tracking-wider uppercase text-[#9CA3AF]">
-                      DƏRKƏNAR LAYİHƏSİ
+                    <p className="text-[11px] font-medium text-[#9CA3AF]">
+                      Dərkənar layihəsi
                     </p>
                     <p className="text-[12.5px] leading-relaxed text-[#E5E7EB]">
                       {selected.derkenar_az}

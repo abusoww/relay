@@ -4,6 +4,40 @@ import type { DocumentRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
+function matchesFormat(doc: DocumentRow, format: string): boolean {
+  if (!format || format === 'all') return true;
+  const fn = doc.original_filename.toLowerCase();
+  const mime = (doc.mime_type || '').toLowerCase();
+  if (format === 'scan') {
+    return doc.processing_channel === 'B' || mime.startsWith('image/');
+  }
+  if (format === 'pdf') {
+    return mime === 'application/pdf' || fn.endsWith('.pdf');
+  }
+  if (format === 'docx') {
+    return mime.includes('wordprocessingml') || fn.endsWith('.docx');
+  }
+  if (format === 'eml') {
+    return mime === 'message/rfc822' || fn.endsWith('.eml');
+  }
+  return true;
+}
+
+function matchesSig(doc: DocumentRow, sig: string): boolean {
+  if (!sig || sig === 'all') return true;
+  if (sig === 'digital') {
+    return (
+      doc.signature_status === 'sima_valid' ||
+      doc.signature_status === 'asan_valid' ||
+      doc.signature_status === 'digital_valid'
+    );
+  }
+  if (sig === 'handwritten') return doc.signature_status === 'handwritten_detected';
+  if (sig === 'unsigned') return doc.signature_status === 'none_detected';
+  if (sig === 'tampered') return doc.signature_status === 'sig_tampered_or_partial';
+  return true;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const db = getDb();
@@ -12,6 +46,9 @@ export async function GET(request: NextRequest) {
     const filter = searchParams.get('filter') || 'all';
     const q = (searchParams.get('q') || '').trim().toLowerCase();
     const unit = (searchParams.get('unit') || '').trim();
+    const format = (searchParams.get('format') || 'all').trim();
+    const sla = (searchParams.get('sla') || 'all').trim();
+    const sig = (searchParams.get('sig') || 'all').trim();
 
     const allRows = toPlainAll<DocumentRow>(
       db.prepare('SELECT * FROM documents ORDER BY created_at DESC').all()
@@ -23,6 +60,7 @@ export async function GET(request: NextRequest) {
       quarantine: 0,
       spam: 0,
       urgent: 0,
+      fraud: 0,
     };
 
     for (const r of allRows) {
@@ -35,6 +73,9 @@ export async function GET(request: NextRequest) {
         (r.sla_tier === 'IMMEDIATE_24H' || r.sla_tier === 'FORWARDING_3D')
       ) {
         counts.urgent += 1;
+      }
+      if (r.fraud_risk_level && r.fraud_risk_level !== 'none') {
+        counts.fraud += 1;
       }
     }
 
@@ -53,12 +94,46 @@ export async function GET(request: NextRequest) {
       );
     } else if (filter === 'unsigned') {
       filtered = filtered.filter(
-        (d) => d.signature_status === 'none_detected' || d.signature_status === 'sig_tampered_or_partial'
+        (d) =>
+          d.signature_status === 'none_detected' ||
+          d.signature_status === 'sig_tampered_or_partial'
+      );
+    } else if (filter === 'low_confidence') {
+      filtered = filtered.filter((d) => d.ai_confidence < 85);
+    } else if (filter === 'fraud') {
+      filtered = filtered.filter(
+        (d) =>
+          d.fraud_risk_level !== 'none' ||
+          d.fraud_flags.length > 0 ||
+          d.injection_detected === 1 ||
+          d.signature_status === 'sig_tampered_or_partial'
       );
     }
 
-    if (unit) {
-      filtered = filtered.filter((d) => d.final_unit_id === unit);
+    if (unit && unit !== 'all') {
+      filtered = filtered.filter(
+        (d) => d.final_unit_id === unit || (d.co_executors || []).includes(unit)
+      );
+    }
+
+    if (format && format !== 'all') {
+      filtered = filtered.filter((d) => matchesFormat(d, format));
+    }
+
+    if (sla && sla !== 'all') {
+      if (sla === 'EXTENDED_OR_ETHICS') {
+        filtered = filtered.filter(
+          (d) =>
+            d.sla_tier === 'ETHICS_INVESTIGATION_20D' ||
+            d.sla_tier === 'EXTENDED_INVESTIGATION'
+        );
+      } else {
+        filtered = filtered.filter((d) => d.sla_tier === sla);
+      }
+    }
+
+    if (sig && sig !== 'all') {
+      filtered = filtered.filter((d) => matchesSig(d, sig));
     }
 
     if (q) {

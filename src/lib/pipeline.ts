@@ -9,8 +9,11 @@ import { enrichDocument, getSettings, setSetting, toPlain } from './db';
 import { extractDocumentFromBuffer } from './ingest';
 import { routeDocumentWithCascade } from './ai-router';
 import {
+  detectSenderSpoofing,
   detectSpecialCategoryM216,
+  extractApplicantDisplayName,
   maskPiiLocal,
+  namesConflict,
   scanPromptInjection,
 } from './security-shield';
 import type {
@@ -19,6 +22,8 @@ import type {
   DocumentRow,
   DocumentSummary,
   ExecutionType,
+  FraudFlag,
+  FraudRiskLevel,
   SignatureStatus,
 } from './types';
 
@@ -163,18 +168,69 @@ export async function processAndStoreDocument(params: {
       ? routed.postOcrFinHmac ?? piiPre.finHmac
       : piiPre.finHmac;
 
-  // Check M.8.1.5 Repeat Appeal via salted local HMAC(FIN)
+  // Check M.8.1.5 Repeat Appeal + FIN Identity Mismatch via salted local HMAC(FIN)
   let repeatAppealOfDocId: string | null = null;
+  let finMismatchFlag: FraudFlag | null = null;
+  const currentApplicantName = extractApplicantDisplayName(finalPiiItems);
   if (finalFinHmac) {
-    const prev = toPlain<{ doc_id: string }>(
+    const prev = toPlain<{ doc_id: string; applicant_name?: string | null }>(
       db
-        .prepare('SELECT doc_id FROM pii_vault WHERE fin_hmac = ? ORDER BY created_at DESC LIMIT 1')
+        .prepare(
+          'SELECT doc_id, applicant_name FROM pii_vault WHERE fin_hmac = ? ORDER BY created_at ASC LIMIT 1'
+        )
         .get(finalFinHmac)
     );
     if (prev && prev.doc_id !== ingested.docId) {
       repeatAppealOfDocId = prev.doc_id;
+      if (prev.applicant_name && currentApplicantName && namesConflict(prev.applicant_name, currentApplicantName)) {
+        finMismatchFlag = {
+          code: 'FIN_IDENTITY_MISMATCH',
+          severity: 'high',
+          title_az: 'FİN / Şəxsiyyət uyğunsuzluğu aşkarlandı',
+          detail_az:
+            'Eyni FİN kod bazada əvvəlki müraciətdə fərqli şəxs adına qeydiyyatdadır — mümkün şəxsiyyət saxtakarlığı.',
+          evidence_az: `HMAC(FİN) uyğunluğu: "${prev.applicant_name}" != "${currentApplicantName}"`,
+        };
+      }
     }
   }
+
+  // Aggregate real forensic Fraud & Tampering flags
+  const fraudFlags: FraudFlag[] = [];
+  if (ingested.signatureStatus === 'sig_tampered_or_partial') {
+    fraudFlags.push({
+      code: 'SIG_TAMPERED',
+      severity: 'critical',
+      title_az: 'Rəqəmsal imza bloku pozulub (SİMA)',
+      detail_az:
+        'PDF sənədi imzalandıqdan sonra bayt səviyyəsində dəyişdirilib — pdfsig bütün sənədin qorunmadığını aşkarladı.',
+      evidence_az: `pdfsig: Total document signed = false (${ingested.signatureIssuer || 'PKCS#7'})`,
+    });
+  }
+  const spoofFlag = detectSenderSpoofing(finalOriginalText, ingested.mimeType);
+  if (spoofFlag) {
+    fraudFlags.push(spoofFlag);
+  }
+  if (routed.injectionDetected) {
+    fraudFlags.push({
+      code: 'PROMPT_INJECTION',
+      severity: 'critical',
+      title_az: 'Gizli yönləndirmə müdaxiləsi (Prompt-Injection)',
+      detail_az:
+        routed.injectionReason ||
+        'Sənəddə süni intellekti çaşdırmağa çalışan gizli əmr aşkarlandı.',
+      evidence_az: routed.output.evidence_quotes_az[0] || 'Gizli təlimat bloku aşkarlandı',
+    });
+  }
+  if (finMismatchFlag) {
+    fraudFlags.push(finMismatchFlag);
+  }
+
+  const fraudRiskLevel: FraudRiskLevel = fraudFlags.some((f) => f.severity === 'critical')
+    ? 'critical'
+    : fraudFlags.length > 0
+      ? 'high'
+      : 'none';
 
   // Final signature status (for Channel B scans without PKCS#7, use Vision handwritten detection)
   let finalSigStatus: SignatureStatus = ingested.signatureStatus;
@@ -188,13 +244,17 @@ export async function processAndStoreDocument(params: {
     finalSigIssuer = 'Əlyazma imza (OCR)';
   }
 
-  // Determine Folder & Status
+  // Determine Folder & Status (fraud/tampering/spoofing/injection -> quarantine!)
   const isSpam =
+    fraudFlags.length === 0 &&
     !routed.injectionDetected &&
     (routed.output.unit_id === 'out-of-scope-spam' || !routed.output.is_bdu_relevant);
   let folder: DocFolder = 'inbox';
   let status: DocStatus = 'pending_review';
-  if (routed.injectionDetected) {
+  if (
+    routed.injectionDetected ||
+    fraudFlags.some((f) => f.code === 'SIG_TAMPERED' || f.code === 'SPOOFED_SENDER' || f.code === 'FIN_IDENTITY_MISMATCH')
+  ) {
     folder = 'quarantine';
     status = 'quarantined';
   } else if (isSpam) {
@@ -240,12 +300,12 @@ export async function processAndStoreDocument(params: {
       signature_status, signature_issuer, signature_is_test_ca, pii_count,
       special_category_m216, m713_conflict_lock, m713_blocked_unit_id, confidential,
       injection_detected, injection_reason, quarantine_released, duplicate_of_doc_id,
-      repeat_appeal_of_doc_id, operator_override, created_at, updated_at
+      repeat_appeal_of_doc_id, operator_override, fraud_risk_level, fraud_flags_json, created_at, updated_at
     ) VALUES (
       ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      0, ?, ?, 0, ?, ?
+      0, ?, ?, 0, ?, ?, ?, ?
     )`
   ).run(
     ingested.docId,
@@ -291,17 +351,19 @@ export async function processAndStoreDocument(params: {
     routed.m713BlockedUnitId,
     routed.confidential ? 1 : 0,
     routed.injectionDetected ? 1 : 0,
-    routed.injectionReason,
+    routed.injectionReason || fraudFlags[0]?.detail_az || null,
     duplicateOfDocId,
     repeatAppealOfDocId,
+    fraudRiskLevel,
+    JSON.stringify(fraudFlags),
     now,
     now
   );
 
   db.prepare(
-    `INSERT OR REPLACE INTO pii_vault (doc_id, fin_hmac, pii_map_json, created_at)
-     VALUES (?, ?, ?, ?)`
-  ).run(ingested.docId, finalFinHmac, JSON.stringify(finalPiiItems), now);
+    `INSERT OR REPLACE INTO pii_vault (doc_id, fin_hmac, applicant_name, pii_map_json, created_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(ingested.docId, finalFinHmac, currentApplicantName, JSON.stringify(finalPiiItems), now);
 
   // Write contextual Audit Log entry
   let auditAction = 'Yeni sənəd təsnif edildi';

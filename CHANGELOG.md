@@ -1,5 +1,15 @@
 # Changelog — Relay (BDU • AzDOC · Team Hash4)
 
+## [0.5.0] - 2026-12-19 (v5 UX, Real BDU Scans, Enterprise Filters & Fraud Forensics)
+### Product UX & Security Forensics
+- **Zero Synthetic Images + Universal Original File Viewer (All 4 Folders):** Replaced computer-drawn scans with real 300-DPI anonymized BDU scans (`arayis_skan_44.jpg`, `diplom_skan_34.jpg`, `mezuniyyet_skan_95.jpg`) and a visual commercial flyer (`ofis_mebel_kataloq.pdf` / `ofis_mebel_flyer.jpg`) in `Spam / Kənar`; added cached `?page_img=1` PDF page renderer (`pdftoppm` + `magick`) and structured RFC-822 `.eml` / Word `.docx` original viewers across every folder
+- **Compact Enterprise Filter Bar:** Added `AI <85%` quick chip + 4 custom-chevron dropdown filters (`Bölmə (36)`, `Format`, `Müddət`, `İmza`) with active tints and 1-click `Sıfırla` wired to `GET /api/documents`
+- **`Bölmələr & SLA` Upgrade:** Removed 100% of outbound `AzDOC` links; added color-coded SLA workload/urgency progress bars and click-to-filter Relay drill-down on every department and urgent alert row
+- **`Təhlükəsizlik` Fraud & Forgery Showcase + Slide-Over Audit Drawer:** Added 4 concrete forensic fraud detectors (`SIG_TAMPERED`, `SPOOFED_SENDER`, `FIN_IDENTITY_MISMATCH`, `PROMPT_INJECTION`) with interactive `Sənədi aç` deep-links, enforced UI + HTTP `409` approval locks on Quarantine and Spam documents, and tucked the HMAC-SHA256 audit log (`Bütövlüyü yoxla` + `CSV ixrac` + clickable document rows) into a slide-over `Audit Jurnalı` drawer
+- **Dark `AZDOC PRO` Top-Bar 36-Unit Switcher:** Moved the searchable 36-unit department inbox selector (with per-unit unread counts & active-first sorting) into the top header bar, added `Sənəd Mətni` | `Orijinal Səhifə` toggle, and brought the emerald `SHA-256` integrity bar above the `720px` fold
+- **Live 4-Stage Pipeline Progress Bars & Micro-Animations:** Added 4-stage pipeline progress bars (`1. Fayl yoxlanır` → `2. İmza & PII` → `3. AI təsnifat` → `4. Hazırdır`) in `UploadModal` and `/scan`, top `2px` busy indicator, `180ms` row slide-out, and `prefers-reduced-motion` support
+- **Verification:** Passed 3-reviewer 2-round `cross-critique` visual UX gate, **12/12 `1280×720` Playwright E2E suites** (`0` console/page errors, `0` horizontal overflow, `0` Unicode emojis), and re-recorded 60s `1280×720` H.264 backup video (`demo_samples/relay_backup_demo.mp4`)
+
 ## [0.4.0] - 2026-12-19 (Sprint 4 & 5 Tech Freeze — 12/12 Playwright E2E, LAN+Tunnel 403 & Backup Video)
 ### Security & Verification
 - Hardened `src/middleware.ts` to enforce `/scan`-only `403` isolation on **BOTH** Cloudflare Tunnel (`cf-connecting-ip`) AND non-loopback LAN Wi-Fi hosts (`172.16.x.x:3000`)

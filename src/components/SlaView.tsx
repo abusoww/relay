@@ -3,14 +3,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
+  ArrowRight,
   CheckCircle2,
+  ChevronRight,
   Lock,
   Search,
 } from 'lucide-react';
+import type { DocFolder } from '@/lib/types';
 import { formatShortDateAz } from './ui-helpers';
 
 type UnitFilterType = 'all' | 'faculty' | 'admin_unit';
+
+export interface SlaViewProps {
+  refreshKey: number;
+  onSelectUnit: (unitId: string) => void;
+  onOpenDoc: (docId: string, folder: DocFolder) => void;
+}
 
 interface SlaUrgentDoc {
   id: string;
@@ -99,7 +107,58 @@ function renderUrgentBadge(doc: SlaUrgentDoc): React.ReactNode {
   );
 }
 
-export function SlaView({ refreshKey }: { refreshKey: number }) {
+function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
+  pct: number;
+  barClass: string;
+  labelClass: string;
+  statusLabel: string;
+} {
+  const pct =
+    u.active_count === 0
+      ? 0
+      : Math.max(14, Math.min(100, Math.round((u.active_count / maxActive) * 100)));
+
+  if (u.urgent_24h > 0) {
+    return {
+      pct,
+      barClass: 'bg-[#DC2626]',
+      labelClass: 'text-[#DC2626]',
+      statusLabel: 'Kritik · 24s',
+    };
+  }
+  if (u.urgent_3d > 0) {
+    return {
+      pct,
+      barClass: 'bg-[#D97706]',
+      labelClass: 'text-[#B45309]',
+      statusLabel: 'Nəzarət · 3g',
+    };
+  }
+  if (u.confidential_count > 0 || u.local_only_count > 0) {
+    return {
+      pct,
+      barClass: 'bg-[#7C3AED]',
+      labelClass: 'text-[#6D28D9]',
+      statusLabel: 'Məxfi',
+    };
+  }
+  if (u.active_count > 0) {
+    return {
+      pct,
+      barClass: 'bg-[#2563EB]',
+      labelClass: 'text-[#374151]',
+      statusLabel: 'Normal',
+    };
+  }
+  return {
+    pct: 0,
+    barClass: 'bg-transparent',
+    labelClass: 'text-[#9CA3AF]',
+    statusLabel: 'Boş',
+  };
+}
+
+export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
   const [typeFilter, setTypeFilter] = useState<UnitFilterType>('all');
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -155,6 +214,11 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
     );
   }, [data, searchQuery]);
 
+  const maxActive = Math.max(
+    3,
+    ...((data?.unit_stats ?? []).map((x) => x.active_count))
+  );
+
   const urgentDocs = data?.urgent_docs ?? [];
   const counts = data?.counts ?? { all: 36, faculty: 16, admin_unit: 20 };
 
@@ -163,7 +227,7 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
       <div className="mx-auto max-w-[1440px] px-6 py-6 space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <h1 className="text-[20px] font-semibold tracking-tight text-[#111827]">
               Bölmələr və İcra Müddətləri
             </h1>
@@ -196,32 +260,42 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
               </h2>
             </div>
             <div className="divide-y divide-[#F3F4F6]">
-              {urgentDocs.map((d) => (
-                <div
-                  key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-[#FAFAFB] transition-colors"
-                >
-                  <div className="min-w-0 flex-1 text-[13px] text-[#111827] truncate">
-                    <span className="font-semibold">
-                      № {d.reg_number || d.id}
-                    </span>{' '}
-                    · <span className="font-medium">{d.unit_name_az}</span> —{' '}
-                    <span className="text-[#374151]">{d.subject_title}</span>
+              {urgentDocs.map((d) => {
+                const targetFolder = (d.folder as DocFolder) || 'sent';
+                return (
+                  <div
+                    key={d.id}
+                    onClick={() => onOpenDoc(d.id, targetFolder)}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 cursor-pointer hover:bg-[#EFF6FF]/50 transition-colors group"
+                  >
+                    <div className="min-w-0 flex-1 text-[13px] text-[#111827] truncate">
+                      <span className="font-semibold">
+                        {d.reg_number ? `№ ${d.reg_number}` : 'Gələnlər (qeydiyyatsız)'}
+                      </span>{' '}
+                      · <span className="font-medium">{d.unit_name_az}</span> —{' '}
+                      <span className="text-[#374151]">{d.subject_title}</span>
+                    </div>
+                    <div className="flex items-center gap-4 shrink-0">
+                      {renderUrgentBadge(d)}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenDoc(d.id, targetFolder);
+                        }}
+                        className="inline-flex items-center gap-1 text-[13px] font-medium text-[#2563EB] hover:text-[#1D4ED8] group-hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+                      >
+                        Relay-də aç
+                        <ArrowRight
+                          size={14}
+                          strokeWidth={1.75}
+                          className="shrink-0 transition-transform group-hover:translate-x-0.5"
+                        />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-4 shrink-0">
-                    {renderUrgentBadge(d)}
-                    <a
-                      href={`/azdoc-sandbox?unit_id=${encodeURIComponent(d.unit_id)}&doc_id=${encodeURIComponent(d.id)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[13px] font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-                    >
-                      AzDOC-da aç
-                      <ArrowUpRight size={14} strokeWidth={1.75} className="shrink-0" />
-                    </a>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         ) : (
@@ -318,8 +392,12 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
                   <th className="px-4 py-2.5 font-medium">Növ</th>
                   <th className="px-4 py-2.5 font-medium">Aktiv</th>
                   <th className="px-4 py-2.5 font-medium">Təcili / Qeyd</th>
-                  <th className="px-4 py-2.5 font-medium">Ən Yaxın Son Tarix</th>
-                  <th className="px-4 py-2.5 font-medium">Keçid</th>
+                  <th className="px-4 py-2.5 font-medium whitespace-nowrap">
+                    İcra Yükü (SLA)
+                  </th>
+                  <th className="px-4 py-2.5 font-medium whitespace-nowrap">
+                    Ən Yaxın Son Tarix
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6] text-[13px]">
@@ -342,15 +420,25 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
                       u.urgent_3d > 0 ||
                       u.confidential_count > 0 ||
                       u.local_only_count > 0;
+                    const slaLoad = getSlaLoadMeta(u, maxActive);
                     return (
                       <tr
                         key={u.id}
-                        className="hover:bg-[#FAFAFB] transition-colors"
+                        data-testid={`sla-unit-row-${u.id}`}
+                        onClick={() => onSelectUnit(u.id)}
+                        className="cursor-pointer hover:bg-[#EFF6FF]/60 transition-colors group"
                       >
                         <td className="px-4 py-3 font-semibold text-[#111827]">
-                          {u.name_az}
+                          <div className="flex items-center gap-1.5">
+                            <span>{u.name_az}</span>
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={1.75}
+                              className="shrink-0 text-[#2563EB] opacity-0 transition-opacity group-hover:opacity-100"
+                            />
+                          </div>
                         </td>
-                        <td className="px-4 py-3 text-[#6B7280]">
+                        <td className="px-4 py-3 text-[#6B7280] whitespace-nowrap">
                           {u.category_label_az}
                         </td>
                         <td className="px-4 py-3 font-medium text-[#111827] tabular-nums">
@@ -384,23 +472,23 @@ export function SlaView({ refreshKey }: { refreshKey: number }) {
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-2 w-24 rounded-full bg-[#F3F4F6] overflow-hidden shrink-0">
+                              <div
+                                className={`h-full rounded-full transition-[width] duration-300 ${slaLoad.barClass}`}
+                                style={{ width: `${slaLoad.pct}%` }}
+                              />
+                            </div>
+                            <span
+                              className={`text-[11.5px] font-medium whitespace-nowrap ${slaLoad.labelClass}`}
+                            >
+                              {slaLoad.statusLabel}
+                            </span>
+                          </div>
+                        </td>
                         <td className="px-4 py-3 text-[#374151] tabular-nums whitespace-nowrap">
                           {formatShortDateAz(u.nearest_due_iso)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <a
-                            href={`/azdoc-sandbox?unit_id=${encodeURIComponent(u.id)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[13px] font-medium text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
-                          >
-                            AzDOC qutusu
-                            <ArrowUpRight
-                              size={13}
-                              strokeWidth={1.75}
-                              className="shrink-0"
-                            />
-                          </a>
                         </td>
                       </tr>
                     );

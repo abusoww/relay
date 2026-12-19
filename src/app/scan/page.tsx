@@ -6,6 +6,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
   FileText,
   FolderOpen,
@@ -27,6 +28,24 @@ interface ScanUploadResult {
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
+type ScanUploadStage = 0 | 1 | 2 | 3 | 4;
+
+const SCAN_PIPELINE_STEPS: {
+  stage: 1 | 2 | 3 | 4;
+  label: string;
+  pct: number;
+}[] = [
+  { stage: 1, label: '1. Fayl yoxlanır', pct: 25 },
+  { stage: 2, label: '2. İmza & PII filtr', pct: 55 },
+  { stage: 3, label: '3. AI təsnifat', pct: 82 },
+  { stage: 4, label: '4. Hazırdır', pct: 100 },
+];
+
+function getScanStageMeta(stage: ScanUploadStage) {
+  const effective = stage > 0 ? stage : 1;
+  return SCAN_PIPELINE_STEPS.find((s) => s.stage === effective) ?? SCAN_PIPELINE_STEPS[0];
+}
+
 function formatLocalHhMm(): string {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0');
@@ -43,11 +62,26 @@ function MobileScanContent() {
   const [fetchingToken, setFetchingToken] = useState<boolean>(false);
 
   const [uploading, setUploading] = useState<boolean>(false);
+  const [uploadStage, setUploadStage] = useState<ScanUploadStage>(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [recentUploads, setRecentUploads] = useState<ScanUploadResult[]>([]);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeTimersRef = useRef<Set<number>>(new Set());
+  const resetStageTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const activeTimers = activeTimersRef.current;
+    return () => {
+      activeTimers.forEach((id) => window.clearTimeout(id));
+      activeTimers.clear();
+      if (resetStageTimerRef.current !== null) {
+        window.clearTimeout(resetStageTimerRef.current);
+        resetStageTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -86,8 +120,24 @@ function MobileScanContent() {
       return;
     }
 
+    if (resetStageTimerRef.current !== null) {
+      window.clearTimeout(resetStageTimerRef.current);
+      resetStageTimerRef.current = null;
+    }
+
     setUploading(true);
+    setUploadStage(1);
     setUploadError(null);
+
+    let settled = false;
+    const t1 = window.setTimeout(() => {
+      if (!settled) setUploadStage(2);
+    }, 280);
+    const t2 = window.setTimeout(() => {
+      if (!settled) setUploadStage(3);
+    }, 680);
+    activeTimersRef.current.add(t1);
+    activeTimersRef.current.add(t2);
 
     try {
       const formData = new FormData();
@@ -142,9 +192,23 @@ function MobileScanContent() {
         );
         return [nextEntry, ...aged].slice(0, 8);
       });
+
+      settled = true;
+      setUploadStage(4);
+      resetStageTimerRef.current = window.setTimeout(() => {
+        setUploadStage(0);
+        resetStageTimerRef.current = null;
+      }, 1200);
     } catch (err) {
+      settled = true;
+      setUploadStage(0);
       setUploadError(err instanceof Error ? err.message : 'Yükləmə zamanı xəta baş verdi');
     } finally {
+      settled = true;
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      activeTimersRef.current.delete(t1);
+      activeTimersRef.current.delete(t2);
       setUploading(false);
     }
   };
@@ -255,6 +319,100 @@ function MobileScanContent() {
               </div>
             </button>
           </div>
+
+          {/* 4-Stage Pipeline Progress Card (ZERO PII) */}
+          {(uploading || uploadStage > 0) && (() => {
+            const effectiveStage: 1 | 2 | 3 | 4 = uploadStage !== 0 ? uploadStage : 1;
+            const stageMeta = getScanStageMeta(effectiveStage);
+            const isComplete = effectiveStage === 4;
+
+            return (
+              <div
+                data-testid="scan-pipeline-progress"
+                className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 shadow-xs space-y-2.5 relay-modal-in"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isComplete ? (
+                      <CheckCircle2
+                        size={15}
+                        strokeWidth={2}
+                        className="text-emerald-600 shrink-0"
+                      />
+                    ) : (
+                      <Loader2
+                        size={15}
+                        strokeWidth={2}
+                        className="animate-spin text-[#2563EB] shrink-0"
+                      />
+                    )}
+                    <span
+                      className={`text-[12.5px] font-semibold truncate ${
+                        isComplete ? 'text-emerald-700' : 'text-[#111827]'
+                      }`}
+                    >
+                      {stageMeta.label}
+                    </span>
+                  </div>
+                  <span
+                    className={`font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                      isComplete
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#DBEAFE]'
+                    }`}
+                  >
+                    {stageMeta.pct}%
+                  </span>
+                </div>
+
+                <div className="h-1.5 w-full rounded-full bg-[#F3F4F6] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-300 ${
+                      isComplete ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                    }`}
+                    style={{ width: `${stageMeta.pct}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-0.5">
+                  {SCAN_PIPELINE_STEPS.map((step) => {
+                    const isDone = isComplete || effectiveStage > step.stage;
+                    const isCurrent = !isComplete && effectiveStage === step.stage;
+
+                    return (
+                      <div
+                        key={step.stage}
+                        className={`inline-flex items-center gap-1.5 text-[11px] leading-tight whitespace-nowrap shrink-0 ${
+                          isDone
+                            ? 'text-emerald-700 font-medium'
+                            : isCurrent
+                              ? 'text-[#2563EB] font-semibold'
+                              : 'text-[#9CA3AF]'
+                        }`}
+                      >
+                        {isDone ? (
+                          <Check
+                            size={11}
+                            strokeWidth={2.25}
+                            className="text-emerald-600 shrink-0"
+                          />
+                        ) : isCurrent ? (
+                          <Loader2
+                            size={11}
+                            strokeWidth={2}
+                            className="animate-spin text-[#2563EB] shrink-0"
+                          />
+                        ) : (
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#D1D5DB] shrink-0" />
+                        )}
+                        <span className="truncate">{step.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Error Banner */}
           {uploadError && (

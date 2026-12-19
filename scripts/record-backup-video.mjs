@@ -17,13 +17,13 @@ async function main() {
     args: ['--no-sandbox', '--disable-gpu'],
   });
 
-  // Record crisp 1280x720 keyframes + hold durations (total ~55s) via Playwright + system ffmpeg!
+  // Record crisp 1280x720 keyframes + hold durations (total ~64s) via Playwright + system ffmpeg!
   const scenes = [];
   let idx = 0;
   const snap = async (page, durationSec) => {
     idx += 1;
     const p = path.join(tmpDir, `scene_${String(idx).padStart(2, '0')}.png`);
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(400);
     await page.screenshot({ path: p });
     scenes.push({ file: p, duration: durationSec });
   };
@@ -32,58 +32,75 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
 
-    // Beat 1: Main Relay Inbox -> X-Ray -> Maskalanmış (AI) -> Approve -> Special Cases
+    // Beat 1: Main Relay Inbox + Enterprise Filters -> Orijinal Sənəd -> Maskalanmış (AI) -> Approve -> Special Cases
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=erize_1812.pdf');
-    await snap(page, 4.5);
+    await snap(page, 4.0);
+
+    await page.getByRole('button', { name: /Orijinal Sənəd/ }).click();
+    await page.waitForSelector('[data-testid="original-pdf-page-img"]');
+    await snap(page, 3.5);
 
     await page.getByRole('button', { name: /Maskalanmış \(AI\)/ }).click();
-    await snap(page, 4.5);
+    await snap(page, 4.0);
 
-    await page.getByRole('button', { name: /Orijinal/ }).click();
-    await snap(page, 2.0);
+    await page.getByRole('button', { name: /Mətn \(X-Ray\)/ }).click();
+    await snap(page, 1.8);
 
     await page.getByRole('button', { name: /Təsdiqlə və AzDOC-a göndər/ }).click();
     await page.waitForSelector('text=VM-4183');
     await snap(page, 3.5);
 
     await page.getByText('Məxfi etik şikayət müraciəti').first().click();
-    await snap(page, 4.0);
-
-    await page.getByText('Tibbi-psixoloji arayış').first().click();
     await snap(page, 3.5);
 
-    await page.getByText('Əliyev M. — İmtahan apellyasiyası (skan)').first().click();
+    await page.getByText('Tibbi-psixoloji arayış').first().click();
+    await snap(page, 3.2);
+
+    await page.getByText('Diplomda ad dəyişikliyi (real skan)').first().click();
     await snap(page, 4.5);
 
-    // Beat 2: Obsidian Dark AZDOC PRO (/azdoc-sandbox) -> № VM-4183 -> İcraya götür
+    // Beat 2: Spam / Kənar Real Visual Flyer + Archive Hold Inspector
+    await page.getByTestId('nav-folder-spam').click();
+    await page.waitForSelector('[data-testid="original-pdf-page-img"]');
+    await snap(page, 3.5);
+
+    // Beat 3: Obsidian Dark AZDOC PRO (/azdoc-sandbox) Top-Bar 36-Unit Switcher + № VM-4183
     await page.goto(`${BASE}/azdoc-sandbox?unit_id=fac-fizika&doc_id=doc_erize1812`, {
       waitUntil: 'networkidle',
     });
     await page.waitForSelector('text=VM-4183');
-    await snap(page, 5.0);
-
-    await page.getByRole('button', { name: 'İcraya götür' }).click();
-    await snap(page, 3.5);
-
-    // Beat 3: Security & Audit Scoreboard + HMAC Verify + Texniki JSON + Bölmələr & SLA + Ayarlar
-    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-    await page.getByTestId('nav-security').click();
-    await page.waitForSelector('text=Zəncir bütövlüyü təsdiqlənib');
     await snap(page, 4.5);
 
-    await page.getByRole('button', { name: /Texniki JSON/ }).click();
+    await page.locator('[data-testid="azdoc-topbar-unit-selector"] button').first().click();
+    await page.waitForSelector('text=BDU Bölmə Qutuları (36 bölmə)');
+    await snap(page, 3.5);
+    await page.locator('[data-testid="azdoc-topbar-unit-selector"] button').first().click();
+
+    await page.getByRole('button', { name: 'İcraya götür' }).click();
     await snap(page, 3.0);
+
+    // Beat 4: Security & Fraud Forensics Showcase + Audit Slide-Over Drawer + Bölmələr & SLA Progress Bars + Ayarlar
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await page.getByTestId('nav-security').click();
+    await page.waitForSelector('[data-testid="fraud-showcase-section"]');
+    await snap(page, 4.5);
+
+    await page.getByTestId('open-audit-drawer-btn').click();
+    await page.waitForSelector('[data-testid="audit-drawer-panel"]');
+    await page.getByRole('button', { name: /Bütövlüyü yoxla/ }).click();
+    await snap(page, 3.5);
+    await page.keyboard.press('Escape');
 
     await page.getByTestId('nav-sla').click();
     await page.waitForSelector('text=Bölmələr və İcra Müddətləri');
     await snap(page, 4.0);
 
     await page.getByTestId('open-settings-btn').click();
-    await snap(page, 3.0);
+    await snap(page, 2.5);
 
     await page.getByRole('button', { name: /Bağlantılar & API/ }).click();
-    await snap(page, 3.5);
+    await snap(page, 3.0);
 
     await context.close();
   } finally {

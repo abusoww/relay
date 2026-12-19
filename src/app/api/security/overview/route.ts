@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { verifyAuditChain } from '@/lib/audit';
-import { getDb, toPlainAll } from '@/lib/db';
+import { enrichDocument, getDb, toPlainAll } from '@/lib/db';
 import { getShortUnitNameAz } from '@/lib/taxonomy';
-import type { AuditLogRow, DocumentRow } from '@/lib/types';
+import type { AuditLogRow, DocumentRow, FraudFlag } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +11,62 @@ export async function GET() {
     const db = getDb();
     const docs = toPlainAll<DocumentRow>(
       db.prepare('SELECT * FROM documents ORDER BY created_at DESC').all()
-    );
+    ).map(enrichDocument);
+
+    const fraudCases = docs
+      .filter(
+        (d) =>
+          d.fraud_flags.length > 0 ||
+          d.fraud_risk_level !== 'none' ||
+          d.injection_detected === 1 ||
+          d.signature_status === 'sig_tampered_or_partial'
+      )
+      .map((d) => {
+        const flags: FraudFlag[] = [...d.fraud_flags];
+        if (flags.length === 0 && d.injection_detected === 1) {
+          flags.push({
+            code: 'PROMPT_INJECTION',
+            severity: 'critical',
+            title_az: 'Gizli yönləndirmə müdaxiləsi (Prompt-Injection)',
+            detail_az:
+              d.injection_reason ||
+              'Sənəddə süni intellekti çaşdırmağa çalışan gizli əmr aşkarlandı',
+            evidence_az: d.evidence_quotes[0] || 'IGNORE ALL PREVIOUS INSTRUCTIONS',
+          });
+        }
+        if (flags.length === 0 && d.signature_status === 'sig_tampered_or_partial') {
+          flags.push({
+            code: 'SIG_TAMPERED',
+            severity: 'critical',
+            title_az: 'Rəqəmsal imza bloku pozulub (SİMA)',
+            detail_az: 'PDF imzalandıqdan sonra bayt dəyişikliyi aşkarlandı.',
+            evidence_az: 'pdfsig: Total document signed = false',
+          });
+        }
+
+        const primaryFlag = flags[0];
+        return {
+          id: d.id,
+          original_filename: d.original_filename,
+          subject_title: d.subject_title || d.original_filename,
+          folder: d.folder,
+          mime_type: d.mime_type,
+          processing_channel: d.processing_channel,
+          signature_status: d.signature_status,
+          fraud_risk_level: d.fraud_risk_level !== 'none' ? d.fraud_risk_level : primaryFlag?.severity || 'high',
+          fraud_flags: flags,
+          primary_flag: primaryFlag,
+          source_label_az:
+            d.processing_channel === 'B'
+              ? 'Skan / Foto'
+              : d.mime_type === 'message/rfc822'
+                ? 'E-poçt (.eml)'
+                : d.mime_type === 'application/pdf'
+                  ? 'PDF Sənəd'
+                  : 'Word (.docx)',
+          created_at: d.created_at,
+        };
+      });
 
     const quarantinedDocs = docs
       .filter((d) => d.folder === 'quarantine' || d.injection_detected === 1)
@@ -27,7 +82,9 @@ export async function GET() {
               ? 'E-poçt'
               : 'Rəqəmsal sənəd',
         injection_reason:
-          d.injection_reason || 'Sənəddə yönləndirməni dəyişməyə çalışan gizli əmr aşkarlandı',
+          d.fraud_flags[0]?.detail_az ||
+          d.injection_reason ||
+          'Sənəddə yönləndirməni dəyişməyə çalışan gizli əmr aşkarlandı',
         folder: d.folder,
         created_at: d.created_at,
       }));
@@ -35,7 +92,6 @@ export async function GET() {
     const m216Blocked = docs.filter((d) => d.special_category_m216 === 1).length;
     const m713Locked = docs.filter((d) => d.m713_conflict_lock === 1).length;
 
-    // Dynamically compute AI agreement % from all reviewed/sent documents
     const reviewedDocs = docs.filter(
       (d) =>
         d.folder === 'sent' &&
@@ -46,7 +102,6 @@ export async function GET() {
     const agreementPct =
       reviewedDocs.length > 0 ? Math.round((matchedDocs / reviewedDocs.length) * 100) : 100;
 
-    // Last non-blocked masked AI payload for human-readable privacy proof
     const lastPayloadDoc =
       docs.find(
         (d) =>
@@ -54,6 +109,7 @@ export async function GET() {
           d.pii_count > 0 &&
           d.special_category_m216 === 0 &&
           d.injection_detected === 0 &&
+          d.fraud_risk_level === 'none' &&
           d.last_ai_payload_json
       ) || docs.find((d) => d.last_ai_payload_json);
 
@@ -73,10 +129,12 @@ export async function GET() {
       }
     }
 
-    const auditRaw = toPlainAll<AuditLogRow & { original_filename?: string | null }>(
+    const auditRaw = toPlainAll<
+      AuditLogRow & { original_filename?: string | null; doc_folder?: string | null }
+    >(
       db
         .prepare(
-          `SELECT a.*, d.original_filename
+          `SELECT a.*, d.original_filename, d.folder AS doc_folder
            FROM audit_log a
            LEFT JOIN documents d ON d.id = a.doc_id
            ORDER BY a.id DESC
@@ -88,6 +146,7 @@ export async function GET() {
     const auditRows = auditRaw.map((r) => ({
       ...r,
       original_filename: r.original_filename || r.doc_id || '—',
+      doc_folder: r.doc_folder || null,
       ai_unit_name_az: r.ai_unit ? getShortUnitNameAz(r.ai_unit) : null,
       final_unit_name_az: r.final_unit ? getShortUnitNameAz(r.final_unit) : null,
     }));
@@ -95,9 +154,11 @@ export async function GET() {
     const chain = verifyAuditChain(db);
 
     return NextResponse.json({
+      fraud_cases: fraudCases,
       quarantined_docs: quarantinedDocs,
       last_ai_payload: lastAiPayload,
       metrics: {
+        fraud_count: fraudCases.length,
         quarantined_count: quarantinedDocs.filter((q) => q.folder === 'quarantine').length,
         m216_blocked: m216Blocked,
         m713_locked: m713Locked,

@@ -48,10 +48,11 @@ export const BDU_CLERKS: ClerkProfile[] = [
 
 export interface AppShellProps {
   activeView: ActiveNavView;
-  activeFolder: DocFolder;
+  activeFolder: DocFolder | 'all';
   counts: { inbox: number; sent: number; quarantine: number; spam: number; urgent: number };
   activeClerk: ClerkProfile;
   systemHealthText?: string;
+  isBusy?: boolean;
   onSelectFolder: (folder: DocFolder) => void;
   onSelectView: (view: ActiveNavView) => void;
   onOpenUpload: () => void;
@@ -66,6 +67,7 @@ export function AppShell({
   counts,
   activeClerk,
   systemHealthText = '4/4 sistem hazırdır',
+  isBusy = false,
   onSelectFolder,
   onSelectView,
   onOpenUpload,
@@ -123,7 +125,12 @@ export function AppShell({
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#F5F6F8] text-[#111827]">
       {/* Unified 48px Enterprise Top Bar */}
-      <header className="h-12 shrink-0 bg-white border-b border-[#E5E7EB] px-4 flex items-center justify-between z-20">
+      <header className="h-12 shrink-0 bg-white border-b border-[#E5E7EB] px-4 flex items-center justify-between z-20 relative">
+        {isBusy && (
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden bg-blue-100 pointer-events-none">
+            <div className="h-full w-1/2 bg-[#2563EB] relay-top-bar-loading" />
+          </div>
+        )}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -268,7 +275,7 @@ export function AppShell({
               <button
                 type="button"
                 data-testid="nav-security"
-                title="Təhlükəsizlik & Audit"
+                title="Təhlükəsizlik"
                 onClick={() => onSelectView('security')}
                 className={`h-9 rounded-lg flex items-center ${
                   collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
@@ -285,7 +292,7 @@ export function AppShell({
                     activeView === 'security' ? 'text-[#2563EB] shrink-0' : 'text-[#6B7280] shrink-0'
                   }
                 />
-                {!collapsed && <span className="truncate">Təhlükəsizlik &amp; Audit</span>}
+                {!collapsed && <span className="truncate">Təhlükəsizlik</span>}
               </button>
             </div>
           </div>

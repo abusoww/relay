@@ -11,8 +11,10 @@ import type { DocFolder } from '@/lib/types';
 
 export default function RelayHomePage() {
   const [activeView, setActiveView] = useState<ActiveNavView>('folder');
-  const [activeFolder, setActiveFolder] = useState<DocFolder>('inbox');
+  const [activeFolder, setActiveFolder] = useState<DocFolder | 'all'>('inbox');
+  const [unitFilter, setUnitFilter] = useState<string>('all');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
   const [counts, setCounts] = useState({
     inbox: 0,
     sent: 0,
@@ -48,7 +50,7 @@ export default function RelayHomePage() {
         const ready =
           (data.env_status.google_configured ? 1 : 0) +
           (data.env_status.cloudflare_configured ? 1 : 0) +
-          2; // offline + AzDOC sandbox
+          2;
         setSystemHealthText(
           s?.offline_simulation ? 'Oflayn rejim aktivdir' : `${ready}/4 sistem hazırdır`
         );
@@ -81,21 +83,32 @@ export default function RelayHomePage() {
   const handleUploaded = useCallback((docId: string, folder: DocFolder) => {
     setActiveView('folder');
     setActiveFolder(folder);
+    setUnitFilter('all');
     setSelectedDocId(docId);
     setUploadOpen(false);
     setRefreshKey((k) => k + 1);
   }, []);
 
-  const handleOpenQuarantineDoc = useCallback((docId: string) => {
+  const handleOpenDoc = useCallback((docId: string, folder: DocFolder) => {
     setActiveView('folder');
-    setActiveFolder('quarantine');
+    setActiveFolder(folder);
+    setUnitFilter('all');
     setSelectedDocId(docId);
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const handleSelectUnitFromSla = useCallback((unitId: string) => {
+    setActiveView('folder');
+    setActiveFolder('all');
+    setUnitFilter(unitId);
+    setSelectedDocId(null);
     setRefreshKey((k) => k + 1);
   }, []);
 
   const handleDemoReset = useCallback(() => {
     setActiveView('folder');
     setActiveFolder('inbox');
+    setUnitFilter('all');
     setSelectedDocId(null);
     setSettingsOpen(false);
     setRefreshKey((k) => k + 1);
@@ -108,8 +121,10 @@ export default function RelayHomePage() {
       counts={counts}
       activeClerk={activeClerk}
       systemHealthText={systemHealthText}
+      isBusy={isBusy}
       onSelectFolder={(f) => {
         setActiveFolder(f);
+        setUnitFilter('all');
         setSelectedDocId(null);
       }}
       onSelectView={setActiveView}
@@ -120,10 +135,13 @@ export default function RelayHomePage() {
       {activeView === 'folder' && (
         <InboxWorkspace
           folder={activeFolder}
+          unitFilter={unitFilter}
+          onUnitFilterChange={setUnitFilter}
           selectedDocId={selectedDocId}
           onSelectDocId={setSelectedDocId}
           onFolderChange={setActiveFolder}
           onCountsChange={setCounts}
+          onBusyChange={setIsBusy}
           activeClerkName={activeClerk.name}
           autoAdvance={autoAdvance}
           shortcutsEnabled={shortcutsEnabled}
@@ -132,11 +150,17 @@ export default function RelayHomePage() {
         />
       )}
 
-      {activeView === 'sla' && <SlaView refreshKey={refreshKey} />}
+      {activeView === 'sla' && (
+        <SlaView
+          refreshKey={refreshKey}
+          onSelectUnit={handleSelectUnitFromSla}
+          onOpenDoc={handleOpenDoc}
+        />
+      )}
 
       {activeView === 'security' && (
         <SecurityAuditView
-          onOpenQuarantineDoc={handleOpenQuarantineDoc}
+          onOpenDoc={handleOpenDoc}
           refreshKey={refreshKey}
         />
       )}

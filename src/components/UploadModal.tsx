@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Ban,
+  Check,
   CheckCircle2,
   Clock,
   FileText,
@@ -24,12 +25,31 @@ export interface UploadModalProps {
   onUploaded: (docId: string, folder: DocFolder) => void;
 }
 
+type UploadPipelineStage = 1 | 2 | 3 | 4;
+
 interface UploadItemRow {
   localId: string;
   filename: string;
   state: 'uploading' | 'done' | 'error';
+  stage: UploadPipelineStage;
   doc?: DocumentSummary;
   error?: string;
+}
+
+const UPLOAD_PIPELINE_STEPS: {
+  stage: UploadPipelineStage;
+  label: string;
+  microLabel: string;
+  pct: number;
+}[] = [
+  { stage: 1, label: 'Fayl yoxlanır', microLabel: '1. Fayl yoxlanır', pct: 25 },
+  { stage: 2, label: 'İmza & PII filtr', microLabel: '2. İmza & PII', pct: 55 },
+  { stage: 3, label: 'AI təsnifat', microLabel: '3. AI təsnifat', pct: 82 },
+  { stage: 4, label: 'Hazırdır', microLabel: '4. Hazırdır', pct: 100 },
+];
+
+function getUploadStageMeta(stage: UploadPipelineStage) {
+  return UPLOAD_PIPELINE_STEPS.find((s) => s.stage === stage) ?? UPLOAD_PIPELINE_STEPS[0];
 }
 
 interface ScanTokenPayload {
@@ -57,6 +77,13 @@ function getUploadStatusPill(doc: DocumentSummary): {
   toneClass: string;
   icon: 'check' | 'lock' | 'shield' | 'ban';
 } {
+  if ((doc.fraud_flags?.length ?? 0) > 0 || doc.signature_status === 'sig_tampered_or_partial') {
+    return {
+      label: 'Saxtakarlıq · Karantin',
+      toneClass: 'bg-rose-50 text-rose-700 border-rose-200/90',
+      icon: 'shield',
+    };
+  }
   if (doc.folder === 'quarantine' || doc.injection_detected === 1) {
     return {
       label: 'Şübhəli əmr · Karantin',
@@ -119,6 +146,15 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
   const [rotatingToken, setRotatingToken] = useState(false);
   const [countdown, setCountdown] = useState('15:00');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const stageTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = stageTimersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
 
   const loadScanToken = useCallback(async (rotate = false) => {
     setRotatingToken(true);
@@ -167,6 +203,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
       localId: `${Date.now()}-${idx}-${f.name}`,
       filename: f.name,
       state: 'uploading',
+      stage: 1,
     }));
 
     setItems((prev) => [...newRows, ...prev]);
@@ -174,6 +211,33 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
     await Promise.all(
       files.map(async (file, i) => {
         const targetId = newRows[i].localId;
+        let settled = false;
+
+        const t1 = window.setTimeout(() => {
+          if (settled) return;
+          setItems((prev) =>
+            prev.map((row) =>
+              row.localId === targetId && row.state === 'uploading'
+                ? { ...row, stage: 2 }
+                : row
+            )
+          );
+        }, 280);
+
+        const t2 = window.setTimeout(() => {
+          if (settled) return;
+          setItems((prev) =>
+            prev.map((row) =>
+              row.localId === targetId && row.state === 'uploading'
+                ? { ...row, stage: 3 }
+                : row
+            )
+          );
+        }, 680);
+
+        stageTimersRef.current.add(t1);
+        stageTimersRef.current.add(t2);
+
         try {
           const fd = new FormData();
           fd.append('files', file);
@@ -182,11 +246,12 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
             body: fd,
           });
           const data = await res.json();
+          settled = true;
           if (res.ok && Array.isArray(data.processed) && data.processed.length > 0) {
             const doc = data.processed[0] as DocumentSummary;
             setItems((prev) =>
               prev.map((row) =>
-                row.localId === targetId ? { ...row, state: 'done', doc } : row
+                row.localId === targetId ? { ...row, state: 'done', stage: 4, doc } : row
               )
             );
           } else {
@@ -199,6 +264,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
             );
           }
         } catch {
+          settled = true;
           setItems((prev) =>
             prev.map((row) =>
               row.localId === targetId
@@ -206,6 +272,12 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                 : row
             )
           );
+        } finally {
+          settled = true;
+          window.clearTimeout(t1);
+          window.clearTimeout(t2);
+          stageTimersRef.current.delete(t1);
+          stageTimersRef.current.delete(t2);
         }
       })
     );
@@ -224,7 +296,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Sənəd Yüklə və ya Skan Et"
-        className="max-w-[780px] w-full rounded-2xl bg-white shadow-2xl border border-[#E5E7EB] overflow-hidden"
+        className="max-w-[780px] w-full rounded-2xl bg-white shadow-2xl border border-[#E5E7EB] overflow-hidden relay-modal-in"
       >
         {/* Modal Header */}
         <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between gap-3">
@@ -262,7 +334,11 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                   uploadFiles(e.dataTransfer.files);
                 }
               }}
-              className={`rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition-colors ${
+              className={`rounded-xl border-2 border-dashed text-center cursor-pointer transition-colors ${
+                items.length === 0
+                  ? 'flex-1 flex flex-col items-center justify-center p-8'
+                  : 'p-5'
+              } ${
                 dragOver
                   ? 'border-[#2563EB] bg-[#EFF6FF]'
                   : 'border-[#BFDBFE] bg-[#F8FAFC] hover:bg-[#EFF6FF]/60 hover:border-[#2563EB]'
@@ -279,6 +355,11 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
               <div className="mt-1 text-[11.5px] text-[#6B7280]">
                 PDF, DOCX, EML (əlavəli), TXT, CSV, JPG/PNG · Maks. 15 MB
               </div>
+              {items.length === 0 && (
+                <div className="text-[11px] text-[#9CA3AF] mt-3">
+                  Lokal PII filtr · İmza yoxlaması · Avtomatik yönləndirmə
+                </div>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -299,6 +380,7 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                 {items.map((row) => {
                   const FileIcon = getFileIcon(row.filename);
                   const pill = row.doc ? getUploadStatusPill(row.doc) : null;
+                  const stageMeta = getUploadStageMeta(row.state === 'done' ? 4 : row.stage);
 
                   return (
                     <button
@@ -311,44 +393,115 @@ export function UploadModal({ open, onClose, onUploaded }: UploadModalProps) {
                           onClose();
                         }
                       }}
-                      className={`w-full px-3 py-2.5 rounded-xl border border-[#E5E7EB] bg-white flex items-center justify-between gap-3 text-left transition-colors ${
+                      className={`w-full px-3 py-2.5 rounded-xl border border-[#E5E7EB] bg-white flex flex-col gap-2 text-left transition-colors ${
                         row.state === 'done'
                           ? 'hover:border-[#2563EB] hover:bg-[#F9FAFB] cursor-pointer'
                           : 'cursor-default'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FileIcon size={15} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
-                        <span className="text-[13px] font-medium text-[#111827] truncate">
-                          {row.filename}
-                        </span>
+                      <div className="w-full flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileIcon size={15} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
+                          <span className="text-[13px] font-medium text-[#111827] truncate">
+                            {row.filename}
+                          </span>
+                        </div>
+
+                        {row.state === 'uploading' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] border border-[#DBEAFE] text-[11px] font-medium whitespace-nowrap shrink-0">
+                            <Loader2 size={11} strokeWidth={2} className="animate-spin shrink-0" />
+                            <span>
+                              {stageMeta.label} · {stageMeta.pct}%
+                            </span>
+                          </span>
+                        )}
+
+                        {row.state === 'error' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200/80 text-[11.5px] font-medium whitespace-nowrap shrink-0 max-w-[200px] truncate">
+                            <ShieldAlert size={11} strokeWidth={2} className="shrink-0" />
+                            <span className="truncate">{row.error || 'Xəta'}</span>
+                          </span>
+                        )}
+
+                        {row.state === 'done' && pill && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11.5px] font-medium whitespace-nowrap shrink-0 ${pill.toneClass}`}
+                          >
+                            {pill.icon === 'check' && <CheckCircle2 size={11} strokeWidth={2} />}
+                            {pill.icon === 'lock' && <Lock size={11} strokeWidth={2} />}
+                            {pill.icon === 'shield' && <ShieldAlert size={11} strokeWidth={2} />}
+                            {pill.icon === 'ban' && <Ban size={11} strokeWidth={2} />}
+                            <span>{pill.label}</span>
+                          </span>
+                        )}
                       </div>
 
-                      {row.state === 'uploading' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] text-[#4B5563] text-[11.5px] font-medium whitespace-nowrap shrink-0">
-                          <Loader2 size={11} className="animate-spin" />
-                          <span>Emal edilir...</span>
-                        </span>
-                      )}
+                      {/* 4-Stage Pipeline Progress Bar + Micro-Labels */}
+                      <div className="w-full space-y-1.5">
+                        <div className="h-1.5 w-full rounded-full bg-[#F3F4F6] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-300 ${
+                              row.state === 'done'
+                                ? 'bg-emerald-500'
+                                : row.state === 'error'
+                                  ? 'bg-red-500'
+                                  : 'bg-[#2563EB]'
+                            }`}
+                            style={{ width: `${stageMeta.pct}%` }}
+                          />
+                        </div>
 
-                      {row.state === 'error' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200/80 text-[11.5px] font-medium whitespace-nowrap shrink-0 max-w-[200px] truncate">
-                          <ShieldAlert size={11} className="shrink-0" />
-                          <span className="truncate">{row.error || 'Xəta'}</span>
-                        </span>
-                      )}
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          {UPLOAD_PIPELINE_STEPS.map((step) => {
+                            const isCompleted =
+                              row.state === 'done' ||
+                              (row.state === 'uploading' && row.stage > step.stage) ||
+                              (row.state === 'error' && row.stage > step.stage);
+                            const isActive =
+                              row.state === 'uploading' && row.stage === step.stage;
+                            const isErrorStep =
+                              row.state === 'error' && row.stage === step.stage;
 
-                      {row.state === 'done' && pill && (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11.5px] font-medium whitespace-nowrap shrink-0 ${pill.toneClass}`}
-                        >
-                          {pill.icon === 'check' && <CheckCircle2 size={11} strokeWidth={2} />}
-                          {pill.icon === 'lock' && <Lock size={11} strokeWidth={2} />}
-                          {pill.icon === 'shield' && <ShieldAlert size={11} strokeWidth={2} />}
-                          {pill.icon === 'ban' && <Ban size={11} strokeWidth={2} />}
-                          <span>{pill.label}</span>
-                        </span>
-                      )}
+                            return (
+                              <span
+                                key={step.stage}
+                                className={`inline-flex items-center gap-1 text-[10.5px] leading-none whitespace-nowrap shrink-0 ${
+                                  isCompleted
+                                    ? 'text-emerald-700 font-medium'
+                                    : isActive
+                                      ? 'text-[#2563EB] font-semibold'
+                                      : isErrorStep
+                                        ? 'text-red-700 font-medium'
+                                        : 'text-[#9CA3AF]'
+                                }`}
+                              >
+                                {isCompleted ? (
+                                  <Check
+                                    size={10}
+                                    strokeWidth={2.25}
+                                    className="text-emerald-600 shrink-0"
+                                  />
+                                ) : isActive ? (
+                                  <Loader2
+                                    size={10}
+                                    strokeWidth={2}
+                                    className="animate-spin text-[#2563EB] shrink-0"
+                                  />
+                                ) : isErrorStep ? (
+                                  <ShieldAlert
+                                    size={10}
+                                    strokeWidth={2}
+                                    className="text-red-600 shrink-0"
+                                  />
+                                ) : (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-[#D1D5DB] shrink-0" />
+                                )}
+                                <span>{step.microLabel}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}

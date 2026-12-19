@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { BDU_OFFICIAL_UNITS, OFFICIAL_UNIT_IDS } from './taxonomy';
-import type { PiiVaultItem, SlaTier } from './types';
+import type { FraudFlag, PiiVaultItem, SlaTier } from './types';
 
 function getSecret(): string {
   return process.env.RELAY_AUDIT_SECRET || 'relay-local-fallback-audit-secret-bdu-2026';
@@ -1026,3 +1026,90 @@ export function checkScanRateLimit(ip: string): { allowed: boolean; remaining: n
   scanRateHistory.set(key, recent);
   return { allowed: true, remaining: Math.max(0, SCAN_RATE_MAX - recent.length) };
 }
+
+export function extractApplicantDisplayName(items: PiiVaultItem[]): string | null {
+  const firstAd = items.find((i) => i.category === 'AD' && i.raw_value.trim().length >= 4);
+  return firstAd ? firstAd.raw_value.trim() : null;
+}
+
+export function normalizeSurnameToken(fullName: string | null | undefined): string {
+  if (!fullName) return '';
+  const cleaned = fullName
+    .toLowerCase()
+    .replace(/ə/g, 'e')
+    .replace(/ı/g, 'i')
+    .replace(/İ/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/[^a-z\s]/g, ' ')
+    .trim();
+  const tokens = cleaned.split(/\s+/).filter((t) => t.length >= 3);
+  if (tokens.length === 0) return '';
+  // Match surname root (first or second token ending in common AZ surname suffixes, else first token)
+  const surname =
+    tokens.find((t) => /(ov|ova|yev|yeva|zade|li|lu|lu|qizi|oglu)$/.test(t) && t !== 'oglu' && t !== 'qizi') ||
+    tokens[0];
+  return surname.slice(0, 6);
+}
+
+export function namesConflict(nameA: string | null | undefined, nameB: string | null | undefined): boolean {
+  const sA = normalizeSurnameToken(nameA);
+  const sB = normalizeSurnameToken(nameB);
+  if (!sA || !sB) return false;
+  return sA !== sB;
+}
+
+const OFFICIAL_AUTHORITY_RE =
+  /(elm\s+və\s+təhsil\s+nazirli|təhsil\s+nazirli|nazirliyi|rektorluq|dövlət\s+imtahan\s+mərkəz|tkta|asan\s+xidmət|ministry\s+of\s+education)/i;
+
+export function detectSenderSpoofing(rawTextOrHeaders: string, mimeType?: string): FraudFlag | null {
+  if (!rawTextOrHeaders) return null;
+  const isEmailLike =
+    mimeType === 'message/rfc822' ||
+    /^From:/im.test(rawTextOrHeaders) ||
+    /^Return-Path:/im.test(rawTextOrHeaders);
+  if (!isEmailLike) return null;
+
+  const fromMatch = rawTextOrHeaders.match(/^From:\s*(.+)$/im);
+  const returnMatch = rawTextOrHeaders.match(/^Return-Path:\s*<?([^>\s\r\n]+)>?/im);
+  if (!fromMatch) return null;
+
+  const fromLine = fromMatch[1].trim();
+  const emailMatch = fromLine.match(/([a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))/);
+  if (!emailMatch) return null;
+
+  const fromEmail = emailMatch[1].toLowerCase();
+  const fromDomain = emailMatch[2].toLowerCase();
+  const returnEmail = returnMatch ? returnMatch[1].toLowerCase() : null;
+  const returnDomain = returnEmail && returnEmail.includes('@') ? returnEmail.split('@')[1] : null;
+
+  const claimsOfficial = OFFICIAL_AUTHORITY_RE.test(fromLine);
+  const isOfficialDomain = fromDomain.endsWith('.gov.az') || fromDomain.endsWith('.edu.az');
+
+  if (claimsOfficial && !isOfficialDomain) {
+    return {
+      code: 'SPOOFED_SENDER',
+      severity: 'high',
+      title_az: 'Saxta rəsmi göndərən (E-poçt Spoofing)',
+      detail_az:
+        'Göndərən adı dövlət qurumu/nazirlik kimi göstərilsə də, faktiki domen rəsmi .gov.az/.edu.az deyil.',
+      evidence_az: `From: ${fromEmail}${returnEmail ? ` | Return-Path: ${returnEmail}` : ''}`,
+    };
+  }
+
+  if (returnDomain && returnDomain !== fromDomain && isOfficialDomain && !returnDomain.endsWith('.gov.az') && !returnDomain.endsWith('.edu.az')) {
+    return {
+      code: 'SPOOFED_SENDER',
+      severity: 'high',
+      title_az: 'Göndərən və Return-Path domeni uyğun gəlmir',
+      detail_az: 'E-poçtun faktiki marşrut domeni (Return-Path) rəsmi başlıqla ziddiyyət təşkil edir.',
+      evidence_az: `From: @${fromDomain} != Return-Path: @${returnDomain}`,
+    };
+  }
+
+  return null;
+}
+

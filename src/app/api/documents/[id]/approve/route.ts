@@ -55,6 +55,22 @@ export async function POST(
       );
     }
 
+    if (
+      existing.folder === 'quarantine' ||
+      existing.folder === 'spam' ||
+      finalUnitId === 'out-of-scope-spam' ||
+      body.final_unit_id === 'out-of-scope-spam'
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.',
+        },
+        { status: 409 }
+      );
+    }
+
     const slaTier: SlaTier = body.sla_tier ?? existing.sla_tier;
     const slaMeta = getSlaMeta(slaTier);
     const dueDateIso = computeDueDateIso(slaMeta.working_days);

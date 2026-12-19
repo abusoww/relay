@@ -52,6 +52,16 @@ export type AiProviderTier =
   | 'blocked_m216'
   | 'quarantined';
 
+export type FraudRiskLevel = 'none' | 'medium' | 'high' | 'critical';
+
+export interface FraudFlag {
+  code: 'SIG_TAMPERED' | 'SPOOFED_SENDER' | 'PROMPT_INJECTION' | 'FIN_IDENTITY_MISMATCH';
+  severity: 'high' | 'critical';
+  title_az: string;
+  detail_az: string;
+  evidence_az: string;
+}
+
 export interface DocumentRow {
   id: string;
   reg_number: string | null;
@@ -107,6 +117,8 @@ export interface DocumentRow {
   duplicate_of_doc_id: string | null;
   repeat_appeal_of_doc_id: string | null;
   operator_override: number;
+  fraud_risk_level: FraudRiskLevel;
+  fraud_flags_json: string;
 
   created_at: string;
   updated_at: string;
@@ -120,6 +132,7 @@ export interface DocumentSummary extends DocumentRow {
   evidence_quotes: string[];
   co_executors: string[];
   attachments: string[];
+  fraud_flags: FraudFlag[];
 }
 
 export interface PiiVaultItem {

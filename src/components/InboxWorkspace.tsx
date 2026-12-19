@@ -12,10 +12,12 @@ import {
   Clock,
   Columns2,
   Copy,
+  Eye,
   FileText,
   Image as ImageIcon,
   Inbox,
   Lock,
+  Mail,
   Paperclip,
   Pen,
   Plus,
@@ -33,11 +35,14 @@ import { formatShortTimeAz, renderHighlightedDocumentText, shortSha256 } from '.
 import type { DocFolder, DocumentSummary, ExecutionType, SlaTier } from '@/lib/types';
 
 export interface InboxWorkspaceProps {
-  folder: DocFolder;
+  folder: DocFolder | 'all';
+  unitFilter: string;
+  onUnitFilterChange: (unitId: string) => void;
   selectedDocId: string | null;
   onSelectDocId: (id: string | null) => void;
-  onFolderChange: (f: DocFolder) => void;
+  onFolderChange: (f: DocFolder | 'all') => void;
   onCountsChange: (c: { inbox: number; sent: number; quarantine: number; spam: number; urgent: number }) => void;
+  onBusyChange?: (busy: boolean) => void;
   activeClerkName: string;
   autoAdvance: boolean;
   shortcutsEnabled: boolean;
@@ -45,8 +50,16 @@ export interface InboxWorkspaceProps {
   refreshKey: number;
 }
 
-type QueueFilter = 'all' | 'urgent' | 'confidential' | 'unsigned';
-type ViewMode = 'original' | 'masked' | 'split' | 'photo';
+type QueueFilter = 'all' | 'urgent' | 'confidential' | 'unsigned' | 'low_confidence';
+type FormatFilter = 'all' | 'pdf' | 'docx' | 'eml' | 'scan';
+type SlaFilter =
+  | 'all'
+  | 'IMMEDIATE_24H'
+  | 'FORWARDING_3D'
+  | 'STANDARD_STATUTORY'
+  | 'EXTENDED_OR_ETHICS';
+type SigFilter = 'all' | 'digital' | 'handwritten' | 'unsigned' | 'tampered';
+type ViewMode = 'original_file' | 'original' | 'masked' | 'split' | 'photo';
 
 interface RawUnit {
   id: string;
@@ -249,11 +262,41 @@ interface SemanticBadgeMeta {
 }
 
 function getPrimaryBadge(doc: DocumentSummary, forCard: boolean): SemanticBadgeMeta {
-  if (doc.folder === 'quarantine' && doc.injection_detected === 1 && forCard) {
+  if (
+    doc.signature_status === 'sig_tampered_or_partial' ||
+    doc.fraud_flags?.some((f) => f.code === 'SIG_TAMPERED')
+  ) {
     return {
-      label: 'Karantin',
+      label: 'İmza pozulub',
       toneClass: 'bg-red-50 text-red-700',
-      title: doc.injection_reason || 'Şübhəli əmr aşkarlandı',
+      title: 'Rəqəmsal imza bloku pozulub (SİMA)',
+      icon: 'shield',
+    };
+  }
+  if (doc.fraud_flags?.some((f) => f.code === 'SPOOFED_SENDER')) {
+    return {
+      label: 'Saxta göndərən',
+      toneClass: 'bg-red-50 text-red-700',
+      title: 'Rəsmi göndərən domeni saxtalaşdırılıb',
+      icon: 'shield',
+    };
+  }
+  if (doc.fraud_flags?.some((f) => f.code === 'FIN_IDENTITY_MISMATCH')) {
+    return {
+      label: 'FİN uyğunsuzluğu',
+      toneClass: 'bg-red-50 text-red-700',
+      title: 'FİN kod başqa şəxs adına qeydiyyatdadır',
+      icon: 'shield',
+    };
+  }
+  if (
+    doc.fraud_flags?.some((f) => f.code === 'PROMPT_INJECTION') ||
+    doc.injection_detected === 1
+  ) {
+    return {
+      label: 'Gizli əmr',
+      toneClass: 'bg-red-50 text-red-700',
+      title: doc.injection_reason || 'Sənəddə gizli əmr aşkarlandı',
       icon: 'shield',
     };
   }
@@ -306,10 +349,88 @@ function getPrimaryBadge(doc: DocumentSummary, forCard: boolean): SemanticBadgeM
     };
   }
   return {
-    label: doc.signature_status === 'sig_tampered_or_partial' ? 'İmza xəbərdarlığı' : 'İmzasız',
+    label: 'İmzasız',
     toneClass: 'bg-amber-50 text-amber-700',
     title: 'Qanun 1308-IVQ, Maddə 6.4 — İmza təsdiqi tələb olunur',
     icon: 'alert',
+  };
+}
+
+function getDocMediaKind(doc: DocumentSummary | null): {
+  isScanView: boolean;
+  isPdfDoc: boolean;
+  isEmlDoc: boolean;
+} {
+  if (!doc) return { isScanView: false, isPdfDoc: false, isEmlDoc: false };
+  const mime = (doc.mime_type || '').toLowerCase();
+  const fn = (doc.original_filename || '').toLowerCase();
+  const isScanView = Boolean(
+    mime.startsWith('image/') || (doc.processing_channel === 'B' && doc.preview_image_path)
+  );
+  const isPdfDoc = Boolean(!isScanView && (mime === 'application/pdf' || fn.endsWith('.pdf')));
+  const isEmlDoc = Boolean(
+    !isScanView && !isPdfDoc && (mime === 'message/rfc822' || fn.endsWith('.eml'))
+  );
+  return { isScanView, isPdfDoc, isEmlDoc };
+}
+
+interface ParsedEmlEnvelope {
+  from: string;
+  returnPath: string | null;
+  replyTo: string | null;
+  to: string | null;
+  date: string | null;
+  subject: string;
+  body: string;
+}
+
+function parseEmlContent(rawText: string, fallbackSubject: string): ParsedEmlEnvelope {
+  const lines = (rawText || '').replace(/\r\n/g, '\n').split('\n');
+  let from: string | null = null;
+  let returnPath: string | null = null;
+  let replyTo: string | null = null;
+  let to: string | null = null;
+  let date: string | null = null;
+  let subject: string | null = null;
+
+  let idx = 0;
+  while (idx < lines.length) {
+    const line = lines[idx];
+    const trimmed = line.trim();
+    if (trimmed === '') {
+      if (idx > 0 && (from || returnPath || replyTo || to || date || subject)) {
+        idx += 1;
+        break;
+      }
+      idx += 1;
+      continue;
+    }
+    const m = line.match(/^(From|Return-Path|Reply-To|To|Date|Subject|Mövzu)\s*:\s*(.+)$/i);
+    if (!m) break;
+    const key = m[1].toLowerCase();
+    const val = m[2].trim();
+    if (key === 'from') from = val;
+    else if (key === 'return-path') returnPath = val;
+    else if (key === 'reply-to') replyTo = val;
+    else if (key === 'to') to = val;
+    else if (key === 'date') date = val;
+    else if (key === 'subject' || key === 'mövzu') subject = val;
+    idx += 1;
+  }
+
+  while (idx < lines.length && lines[idx].trim() === '') {
+    idx += 1;
+  }
+
+  const body = lines.slice(idx).join('\n').trim() || rawText;
+  return {
+    from: from || 'promo@external.example',
+    returnPath,
+    replyTo,
+    to,
+    date,
+    subject: subject || fallbackSubject || 'Mövzusuz e-poçt',
+    body,
   };
 }
 
@@ -333,10 +454,13 @@ function formatQueueTime(iso: string): string {
 
 export function InboxWorkspace({
   folder,
+  unitFilter,
+  onUnitFilterChange,
   selectedDocId,
   onSelectDocId,
   onFolderChange,
   onCountsChange,
+  onBusyChange,
   activeClerkName,
   autoAdvance,
   shortcutsEnabled,
@@ -344,9 +468,13 @@ export function InboxWorkspace({
   refreshKey,
 }: InboxWorkspaceProps) {
   const [filter, setFilter] = useState<QueueFilter>('all');
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
+  const [slaFilter, setSlaFilter] = useState<SlaFilter>('all');
+  const [sigFilter, setSigFilter] = useState<SigFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [exitingDocId, setExitingDocId] = useState<string | null>(null);
 
   const [detailDoc, setDetailDoc] = useState<DocumentSummary | null>(null);
   const [repeatDoc, setRepeatDoc] = useState<{
@@ -405,6 +533,10 @@ export function InboxWorkspace({
           folder,
           filter,
           q: searchQuery.trim(),
+          unit: unitFilter,
+          format: formatFilter,
+          sla: slaFilter,
+          sig: sigFilter,
         });
         const res = await fetch(`/api/documents?${params.toString()}`, { cache: 'no-store' });
         if (!res.ok) return;
@@ -427,8 +559,30 @@ export function InboxWorkspace({
         if (!silent) setLoadingList(false);
       }
     },
-    [folder, filter, searchQuery, selectedDocId, onCountsChange, onSelectDocId]
+    [
+      folder,
+      filter,
+      searchQuery,
+      unitFilter,
+      formatFilter,
+      slaFilter,
+      sigFilter,
+      selectedDocId,
+      onCountsChange,
+      onSelectDocId,
+    ]
   );
+
+  // Sync top-bar busy indicator and reset cleanly on unmount
+  useEffect(() => {
+    onBusyChange?.(loadingList || submitting);
+  }, [loadingList, submitting, onBusyChange]);
+
+  useEffect(() => {
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [onBusyChange]);
 
   useEffect(() => {
     fetchDocuments(false);
@@ -475,7 +629,10 @@ export function InboxWorkspace({
 
   // Sync inspector draft state & default viewMode when switching documents
   useEffect(() => {
-    if (!activeDoc) return;
+    if (!activeDoc) {
+      syncedDocIdRef.current = null;
+      return;
+    }
     if (syncedDocIdRef.current === activeDoc.id) return;
     syncedDocIdRef.current = activeDoc.id;
 
@@ -489,10 +646,11 @@ export function InboxWorkspace({
     setUnitMenuOpen(false);
     setCoMenuOpen(false);
 
-    if (activeDoc.special_category_m216 === 1) {
-      setViewMode('original');
-    } else if (activeDoc.processing_channel === 'B' && activeDoc.preview_image_path) {
-      setViewMode('split');
+    const { isScanView: docIsScan } = getDocMediaKind(activeDoc);
+    if (docIsScan) {
+      setViewMode(activeDoc.folder === 'spam' ? 'photo' : 'split');
+    } else if (activeDoc.folder === 'spam' || activeDoc.folder === 'quarantine') {
+      setViewMode('original_file');
     } else {
       setViewMode('original');
     }
@@ -501,6 +659,7 @@ export function InboxWorkspace({
   // Auto-sync derkenar when inspector fields change unless clerk manually typed
   useEffect(() => {
     if (!activeDoc || derkenarDirty) return;
+    if (activeDoc.folder === 'quarantine' || activeDoc.folder === 'spam') return;
     const slaMeta = getSlaMetaClient(slaTier);
     const nextText = buildAutoDerkenarClient({
       unitId: finalUnitId,
@@ -550,7 +709,15 @@ export function InboxWorkspace({
 
   const handleApprove = useCallback(async () => {
     if (!activeDoc || submitting) return;
-    if (activeDoc.folder === 'sent' || activeDoc.status === 'sent_to_azdoc') return;
+    if (
+      activeDoc.folder === 'sent' ||
+      activeDoc.status === 'sent_to_azdoc' ||
+      activeDoc.folder === 'quarantine' ||
+      activeDoc.folder === 'spam' ||
+      finalUnitId === 'out-of-scope-spam'
+    ) {
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch(`/api/documents/${encodeURIComponent(activeDoc.id)}/approve`, {
@@ -573,6 +740,9 @@ export function InboxWorkspace({
           unitId: data.document?.final_unit_id || finalUnitId,
           docId: activeDoc.id,
         });
+        setExitingDocId(activeDoc.id);
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+        setExitingDocId(null);
         advanceAfterAction(activeDoc.id);
         await fetchDocuments(true);
       }
@@ -604,7 +774,12 @@ export function InboxWorkspace({
           body: JSON.stringify({ action, actor: activeClerkName }),
         });
         if (res.ok) {
+          setExitingDocId(activeDoc.id);
+          await new Promise((resolve) => window.setTimeout(resolve, 180));
+          setExitingDocId(null);
           if (action === 'release_quarantine' || action === 'restore_to_inbox') {
+            setDetailDoc(null);
+            syncedDocIdRef.current = null;
             onFolderChange('inbox');
             onSelectDocId(activeDoc.id);
           } else {
@@ -651,6 +826,16 @@ export function InboxWorkspace({
         Boolean(target?.isContentEditable);
 
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        if (
+          !activeDoc ||
+          activeDoc.folder === 'sent' ||
+          activeDoc.status === 'sent_to_azdoc' ||
+          activeDoc.folder === 'quarantine' ||
+          activeDoc.folder === 'spam' ||
+          finalUnitId === 'out-of-scope-spam'
+        ) {
+          return;
+        }
         e.preventDefault();
         handleApprove();
         return;
@@ -670,14 +855,18 @@ export function InboxWorkspace({
         onSelectDocId(documents[prevIdx].id);
       } else if ((e.key === 'm' || e.key === 'M') && activeDoc && activeDoc.special_category_m216 !== 1) {
         e.preventDefault();
-        const fallbackMode: ViewMode =
-          activeDoc.processing_channel === 'B' && activeDoc.preview_image_path ? 'split' : 'original';
-        setViewMode((prev) => (prev === 'masked' ? fallbackMode : 'masked'));
+        const { isScanView: docIsScan } = getDocMediaKind(activeDoc);
+        const primaryMode: ViewMode = docIsScan
+          ? 'split'
+          : activeDoc.folder === 'spam' || activeDoc.folder === 'quarantine'
+            ? 'original_file'
+            : 'original';
+        setViewMode((prev) => (prev === 'masked' ? primaryMode : 'masked'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutsEnabled, documents, selectedDocId, onSelectDocId, activeDoc, handleApprove]);
+  }, [shortcutsEnabled, documents, selectedDocId, onSelectDocId, activeDoc, finalUnitId, handleApprove]);
 
   const filteredPrimaryUnits = useMemo(() => {
     const q = unitSearch.trim().toLowerCase();
@@ -721,10 +910,45 @@ export function InboxWorkspace({
     { id: 'urgent', label: 'Təcili' },
     { id: 'confidential', label: 'Məxfi' },
     { id: 'unsigned', label: 'İmzasız' },
+    { id: 'low_confidence', label: 'AI <85%' },
   ];
 
-  const isScanView = Boolean(
-    activeDoc && activeDoc.processing_channel === 'B' && activeDoc.preview_image_path
+  const hasActiveFilters =
+    filter !== 'all' ||
+    unitFilter !== 'all' ||
+    formatFilter !== 'all' ||
+    slaFilter !== 'all' ||
+    sigFilter !== 'all' ||
+    searchQuery.trim() !== '' ||
+    folder === 'all';
+
+  const handleResetFilters = useCallback(() => {
+    setFilter('all');
+    setFormatFilter('all');
+    setSlaFilter('all');
+    setSigFilter('all');
+    setSearchQuery('');
+    onUnitFilterChange('all');
+    if (folder === 'all') {
+      onFolderChange('inbox');
+    }
+  }, [folder, onUnitFilterChange, onFolderChange]);
+
+  const { isScanView, isPdfDoc, isEmlDoc } = useMemo(
+    () => getDocMediaKind(activeDoc),
+    [activeDoc]
+  );
+
+  const effectiveViewMode: ViewMode =
+    activeDoc?.special_category_m216 === 1 && viewMode === 'masked' ? 'original' : viewMode;
+
+  const parsedEml = useMemo(() => {
+    if (!activeDoc || !isEmlDoc) return null;
+    return parseEmlContent(activeDoc.extracted_text_original, activeDoc.subject_title);
+  }, [activeDoc, isEmlDoc]);
+
+  const isSpoofedSender = Boolean(
+    activeDoc?.fraud_flags?.some((f) => f.code === 'SPOOFED_SENDER')
   );
 
   const headerBadge = activeDoc ? getPrimaryBadge(activeDoc, false) : null;
@@ -737,23 +961,32 @@ export function InboxWorkspace({
 
   const footerLeftText = useMemo(() => {
     if (!activeDoc) return '';
-    if (viewMode === 'masked') {
+    if (effectiveViewMode === 'masked') {
       return 'AI-yə göndərilən nüsxə · Fayl adı: [LOKALDA SAXLANILIB]';
     }
     if (
       activeDoc.source_channel === 'mobile_scan' ||
-      (isScanView && (viewMode === 'split' || viewMode === 'photo'))
+      (isScanView && (effectiveViewMode === 'split' || effectiveViewMode === 'photo'))
     ) {
       return 'Mobil skan vasitəsilə daxil olub · GPS və EXIF məlumatları silinib';
     }
+    if (effectiveViewMode === 'original_file') {
+      if (isPdfDoc) {
+        return `Orijinal PDF bayt nüsxəsi · Lokal filtr: ${activeDoc.pii_count} şəxsi məlumat qorunur`;
+      }
+      if (isEmlDoc) {
+        return `Orijinal RFC-822 e-poçt zərfi · Lokal filtr: ${activeDoc.pii_count} şəxsi məlumat qorunur`;
+      }
+      return `Orijinal sənəd vərəqi · Lokal filtr: ${activeDoc.pii_count} şəxsi məlumat qorunur`;
+    }
     return `Lokal filtr: ${activeDoc.pii_count} şəxsi məlumat qorunur · Orijinal PDF toxunulmazdır`;
-  }, [activeDoc, viewMode, isScanView]);
+  }, [activeDoc, effectiveViewMode, isScanView, isPdfDoc, isEmlDoc]);
 
   return (
     <div className="flex-1 min-w-0 min-h-0 flex overflow-hidden bg-[#F5F6F8]">
       {/* PANE 1: Left Queue Column */}
-      <section className="w-[272px] xl:w-[292px] shrink-0 bg-white border-r border-[#E5E7EB] flex flex-col min-h-0">
-        <div className="p-3 pb-2.5 border-b border-[#E5E7EB] space-y-2.5 shrink-0">
+      <section className="w-[276px] 2xl:w-[296px] shrink-0 bg-white border-r border-[#E5E7EB] flex flex-col min-h-0">
+        <div className="p-3 pb-2.5 border-b border-[#E5E7EB] space-y-2 shrink-0">
           <div className="relative">
             <Search
               size={14}
@@ -787,7 +1020,7 @@ export function InboxWorkspace({
                   key={chip.id}
                   type="button"
                   onClick={() => setFilter(chip.id)}
-                  className={`px-2 py-1 rounded-md text-[12px] transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-1.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
                       : 'text-[#4B5563] hover:bg-[#F3F4F6] font-normal'
@@ -798,6 +1031,132 @@ export function InboxWorkspace({
               );
             })}
           </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="relative min-w-0">
+              <select
+                data-testid="filter-unit-select"
+                aria-label="Bölmə filtri"
+                value={unitFilter}
+                onChange={(e) => onUnitFilterChange(e.target.value)}
+                className={`w-full min-w-0 max-w-full h-7 text-[11.5px] rounded-md border pl-2 pr-6 appearance-none truncate focus:outline-none focus:border-[#2563EB] transition-colors ${
+                  unitFilter !== 'all'
+                    ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] font-medium'
+                    : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151] focus:bg-white'
+                }`}
+              >
+                <option value="all">Bölmə (36)</option>
+                {BDU_OFFICIAL_UNITS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {getShortUnitNameClient(u.id)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={12}
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+              />
+            </div>
+
+            <div className="relative min-w-0">
+              <select
+                data-testid="filter-format-select"
+                aria-label="Format filtri"
+                value={formatFilter}
+                onChange={(e) => setFormatFilter(e.target.value as FormatFilter)}
+                className={`w-full min-w-0 max-w-full h-7 text-[11.5px] rounded-md border pl-2 pr-6 appearance-none truncate focus:outline-none focus:border-[#2563EB] transition-colors ${
+                  formatFilter !== 'all'
+                    ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] font-medium'
+                    : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151] focus:bg-white'
+                }`}
+              >
+                <option value="all">Format</option>
+                <option value="pdf">PDF sənəd</option>
+                <option value="docx">Word (.docx)</option>
+                <option value="eml">E-poçt (.eml)</option>
+                <option value="scan">Skan / Foto</option>
+              </select>
+              <ChevronDown
+                size={12}
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+              />
+            </div>
+
+            <div className="relative min-w-0">
+              <select
+                data-testid="filter-sla-select"
+                aria-label="Müddət filtri"
+                value={slaFilter}
+                onChange={(e) => setSlaFilter(e.target.value as SlaFilter)}
+                className={`w-full min-w-0 max-w-full h-7 text-[11.5px] rounded-md border pl-2 pr-6 appearance-none truncate focus:outline-none focus:border-[#2563EB] transition-colors ${
+                  slaFilter !== 'all'
+                    ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] font-medium'
+                    : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151] focus:bg-white'
+                }`}
+              >
+                <option value="all">Müddət</option>
+                <option value="IMMEDIATE_24H">24 saat (M.10.4)</option>
+                <option value="FORWARDING_3D">3 iş günü (M.7.10)</option>
+                <option value="STANDARD_STATUTORY">15 iş günü (M.10.1)</option>
+                <option value="EXTENDED_OR_ETHICS">20–30 gün (M.9.2)</option>
+              </select>
+              <ChevronDown
+                size={12}
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+              />
+            </div>
+
+            <div className="relative min-w-0">
+              <select
+                data-testid="filter-sig-select"
+                aria-label="İmza filtri"
+                value={sigFilter}
+                onChange={(e) => setSigFilter(e.target.value as SigFilter)}
+                className={`w-full min-w-0 max-w-full h-7 text-[11.5px] rounded-md border pl-2 pr-6 appearance-none truncate focus:outline-none focus:border-[#2563EB] transition-colors ${
+                  sigFilter !== 'all'
+                    ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1D4ED8] font-medium'
+                    : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151] focus:bg-white'
+                }`}
+              >
+                <option value="all">İmza</option>
+                <option value="digital">SİMA / ASAN</option>
+                <option value="handwritten">Əlyazma imza</option>
+                <option value="unsigned">İmzasız</option>
+                <option value="tampered">İmza pozulub</option>
+              </select>
+              <ChevronDown
+                size={12}
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+              />
+            </div>
+          </div>
+
+          {hasActiveFilters && (
+            <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[#F3F4F6] text-[11px] min-w-0">
+              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                <span className="text-[#4B5563] font-medium whitespace-nowrap shrink-0">
+                  {folder === 'all' ? 'Bütün qovluqlar' : 'Filtr nəticəsi'}: {documents.length}{' '}
+                  sənəd
+                </span>
+                {unitFilter !== 'all' && (
+                  <span
+                    title={getUnitNameClient(unitFilter)}
+                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[10.5px] font-medium whitespace-nowrap shrink-0 max-w-[80px] 2xl:max-w-[98px] overflow-hidden"
+                  >
+                    <span className="truncate">{getShortUnitNameClient(unitFilter)}</span>
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="filter-reset-btn"
+                onClick={handleResetFilters}
+                className="text-[11px] font-medium text-[#2563EB] hover:text-[#1D4ED8] hover:underline whitespace-nowrap shrink-0"
+              >
+                Sıfırla
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-[#F3F4F6]">
@@ -806,7 +1165,11 @@ export function InboxWorkspace({
           ) : documents.length === 0 ? (
             <div className="p-8 text-center">
               <Inbox size={24} strokeWidth={1.5} className="mx-auto text-[#D1D5DB] mb-2" />
-              <div className="text-[12.5px] text-[#6B7280]">Bu qovluqda sənəd yoxdur</div>
+              <div className="text-[12.5px] text-[#6B7280]">
+                {hasActiveFilters
+                  ? 'Seçilmiş filtrlərə uyğun sənəd yoxdur'
+                  : 'Bu qovluqda sənəd yoxdur'}
+              </div>
             </div>
           ) : (
             documents.map((doc) => {
@@ -816,10 +1179,12 @@ export function InboxWorkspace({
                 doc.sla_tier === 'IMMEDIATE_24H' ||
                 doc.confidential === 1 ||
                 doc.m713_conflict_lock === 1 ||
-                doc.injection_detected === 1
+                doc.injection_detected === 1 ||
+                (doc.fraud_flags?.length ?? 0) > 0 ||
+                (doc.fraud_risk_level && doc.fraud_risk_level !== 'none') ||
+                doc.signature_status === 'sig_tampered_or_partial'
                   ? 'bg-[#DC2626]'
-                  : doc.signature_status === 'none_detected' ||
-                      doc.signature_status === 'sig_tampered_or_partial'
+                  : doc.signature_status === 'none_detected'
                     ? 'bg-[#F59E0B]'
                     : 'bg-[#2563EB]';
               const subtitleUnit =
@@ -827,9 +1192,11 @@ export function InboxWorkspace({
                   ? 'Telefon skanı'
                   : getShortUnitNameClient(doc.final_unit_id);
               const slaRight =
-                doc.attachments?.length > 0 && doc.sla_tier === 'IMMEDIATE_24H'
-                  ? 'PDF əlavəli'
-                  : getSlaMetaClient(doc.sla_tier).short_az;
+                doc.folder === 'spam'
+                  ? 'Arxiv'
+                  : doc.attachments?.length > 0 && doc.sla_tier === 'IMMEDIATE_24H'
+                    ? 'PDF əlavəli'
+                    : getSlaMetaClient(doc.sla_tier).short_az;
 
               return (
                 <button
@@ -839,7 +1206,7 @@ export function InboxWorkspace({
                   onClick={() => onSelectDocId(doc.id)}
                   className={`w-full text-left px-3.5 py-3 transition-colors block ${
                     isSelected ? 'bg-[#EFF6FF]/85' : 'bg-white hover:bg-[#F9FAFB]'
-                  }`}
+                  } ${exitingDocId === doc.id ? 'relay-row-exit' : ''}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -888,15 +1255,15 @@ export function InboxWorkspace({
         ) : (
           <>
             {/* 48px Reading Header */}
-            <div className="h-12 shrink-0 bg-white border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[13.5px] font-semibold text-[#111827] truncate">
+            <div className="h-12 shrink-0 bg-white border-b border-[#E5E7EB] px-3.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                <span className="text-[13px] font-semibold text-[#111827] truncate">
                   {activeDoc.original_filename}
                 </span>
                 {headerBadge && (
                   <span
                     title={headerBadge.title}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 ${headerBadge.toneClass}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 ${headerBadge.toneClass}`}
                   >
                     <BadgeIcon type={headerBadge.icon} />
                     <span>{headerBadge.label}</span>
@@ -905,92 +1272,170 @@ export function InboxWorkspace({
               </div>
 
               <div className="flex items-center shrink-0">
-                {activeDoc.special_category_m216 === 1 ? (
-                  <div className="inline-flex items-center gap-1 rounded-lg bg-[#F3F4F6] p-0.5 border border-[#E5E7EB]">
-                    <span className="px-2.5 py-1 rounded-md bg-white text-[#111827] shadow-sm text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                      <FileText size={13} strokeWidth={1.75} />
-                      <span>Orijinal</span>
-                    </span>
-                    <span
-                      title="Qanun 998-IIIQ, Maddə 2.1.6 — Xüsusi kateqoriyalı məlumat yalnız lokalda işlənib"
-                      className="px-2.5 py-1 rounded-md bg-purple-50 text-purple-700 text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-not-allowed"
-                    >
-                      <Lock size={13} strokeWidth={1.75} />
-                      <span>Yalnız lokal işlənib</span>
-                    </span>
-                  </div>
-                ) : isScanView ? (
+                {isScanView ? (
                   <div className="inline-flex items-center rounded-lg bg-[#F3F4F6] p-0.5 border border-[#E5E7EB]">
                     <button
                       type="button"
+                      data-testid="view-mode-split"
                       onClick={() => setViewMode('split')}
-                      className={`px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                        viewMode === 'split'
+                      className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                        effectiveViewMode === 'split'
                           ? 'bg-white text-[#111827] shadow-sm font-medium'
                           : 'text-[#4B5563] hover:text-[#111827]'
                       }`}
                     >
-                      <Columns2 size={13} strokeWidth={1.75} />
+                      <Columns2 size={12} strokeWidth={1.75} />
                       <span>Skan + Mətn</span>
                     </button>
                     <button
                       type="button"
+                      data-testid="view-mode-photo"
                       onClick={() => setViewMode('photo')}
-                      className={`px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                        viewMode === 'photo'
+                      className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                        effectiveViewMode === 'photo'
                           ? 'bg-white text-[#111827] shadow-sm font-medium'
                           : 'text-[#4B5563] hover:text-[#111827]'
                       }`}
                     >
-                      <ImageIcon size={13} strokeWidth={1.75} />
-                      <span>Foto</span>
+                      <ImageIcon size={12} strokeWidth={1.75} />
+                      <span>Orijinal Foto</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('masked')}
-                      className={`px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                        viewMode === 'masked'
-                          ? 'bg-white text-[#111827] shadow-sm font-medium'
-                          : 'text-[#4B5563] hover:text-[#111827]'
-                      }`}
-                    >
-                      <Lock size={13} strokeWidth={1.75} />
-                      <span>Maskalanmış</span>
-                    </button>
+                    {activeDoc.special_category_m216 !== 1 ? (
+                      <button
+                        type="button"
+                        data-testid="view-mode-masked"
+                        onClick={() => setViewMode('masked')}
+                        className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                          effectiveViewMode === 'masked'
+                            ? 'bg-white text-[#111827] shadow-sm font-medium'
+                            : 'text-[#4B5563] hover:text-[#111827]'
+                        }`}
+                      >
+                        <Lock size={12} strokeWidth={1.75} />
+                        <span>Maskalanmış</span>
+                      </button>
+                    ) : (
+                      <span
+                        title="Qanun 998-IIIQ, Maddə 2.1.6 — Xüsusi kateqoriyalı məlumat yalnız lokalda işlənib"
+                        className="px-2 py-1 rounded-md bg-purple-50 text-purple-700 text-[11.5px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-not-allowed"
+                      >
+                        <Lock size={12} strokeWidth={1.75} />
+                        <span>Yalnız lokal işlənib</span>
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <div className="inline-flex items-center rounded-lg bg-[#F3F4F6] p-0.5 border border-[#E5E7EB]">
                     <button
                       type="button"
-                      onClick={() => setViewMode('original')}
-                      className={`px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                        viewMode === 'original'
+                      data-testid="view-mode-original-file"
+                      onClick={() => setViewMode('original_file')}
+                      className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                        effectiveViewMode === 'original_file'
                           ? 'bg-white text-[#111827] shadow-sm font-medium'
                           : 'text-[#4B5563] hover:text-[#111827]'
                       }`}
                     >
-                      <FileText size={13} strokeWidth={1.75} />
-                      <span>Orijinal</span>
+                      {isEmlDoc ? (
+                        <Mail size={12} strokeWidth={1.75} />
+                      ) : (
+                        <Eye size={12} strokeWidth={1.75} />
+                      )}
+                      <span>{isPdfDoc ? 'Orijinal Sənəd' : 'Orijinal Görünüş'}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setViewMode('masked')}
-                      className={`px-2.5 py-1 rounded-md text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                        viewMode === 'masked'
+                      data-testid="view-mode-original"
+                      onClick={() => setViewMode('original')}
+                      className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                        effectiveViewMode === 'original'
                           ? 'bg-white text-[#111827] shadow-sm font-medium'
                           : 'text-[#4B5563] hover:text-[#111827]'
                       }`}
                     >
-                      <Lock size={13} strokeWidth={1.75} />
-                      <span>Maskalanmış (AI)</span>
+                      <FileText size={12} strokeWidth={1.75} />
+                      <span>Mətn (X-Ray)</span>
                     </button>
+                    {activeDoc.special_category_m216 !== 1 ? (
+                      <button
+                        type="button"
+                        data-testid="view-mode-masked"
+                        onClick={() => setViewMode('masked')}
+                        className={`px-2 py-1 rounded-md text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                          effectiveViewMode === 'masked'
+                            ? 'bg-white text-[#111827] shadow-sm font-medium'
+                            : 'text-[#4B5563] hover:text-[#111827]'
+                        }`}
+                      >
+                        <Lock size={12} strokeWidth={1.75} />
+                        <span>Maskalanmış (AI)</span>
+                      </button>
+                    ) : (
+                      <span
+                        title="Qanun 998-IIIQ, Maddə 2.1.6 — Xüsusi kateqoriyalı məlumat yalnız lokalda işlənib"
+                        className="px-2 py-1 rounded-md bg-purple-50 text-purple-700 text-[11.5px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-not-allowed"
+                      >
+                        <Lock size={12} strokeWidth={1.75} />
+                        <span>Yalnız lokal işlənib</span>
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
             </div>
 
             {/* Conditional Context Banners */}
-            {(folder === 'quarantine' || activeDoc.folder === 'quarantine') && (
+            {activeDoc.fraud_flags && activeDoc.fraud_flags.length > 0 ? (
+              (() => {
+                const primaryFlag = activeDoc.fraud_flags[0];
+                return (
+                  <div
+                    data-testid="forensic-alert-banner"
+                    className="bg-red-50 border-b border-red-200 px-4 py-2.5 flex items-start justify-between gap-3 shrink-0"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <ShieldAlert
+                        size={16}
+                        strokeWidth={1.85}
+                        className="text-red-600 shrink-0 mt-0.5"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[12.5px] font-semibold text-red-900">
+                            {primaryFlag.title_az}
+                          </span>
+                          {activeDoc.fraud_flags.length > 1 && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10.5px] font-medium whitespace-nowrap shrink-0">
+                              +{activeDoc.fraud_flags.length - 1} siqnal
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12px] text-red-800 leading-snug">
+                          {primaryFlag.detail_az}
+                        </p>
+                        {primaryFlag.evidence_az && (
+                          <div className="pt-0.5">
+                            <code className="inline-block max-w-full break-words rounded bg-red-100/80 border border-red-200/80 px-2 py-0.5 font-mono text-[11px] text-red-900">
+                              {primaryFlag.evidence_az}
+                            </code>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {activeDoc.folder === 'quarantine' && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleDocAction('release_quarantine')}
+                        className="px-2.5 py-1 rounded-md bg-white border border-red-300 text-red-700 hover:bg-red-100 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        Karantindən çıxar
+                      </button>
+                    )}
+                  </div>
+                );
+              })()
+            ) : activeDoc.folder === 'quarantine' ? (
               <div className="bg-red-50 border-b border-red-200 px-4 py-2 flex items-center justify-between gap-3 text-[12.5px] text-red-800 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldAlert size={15} strokeWidth={1.85} className="text-red-600 shrink-0" />
@@ -1008,9 +1453,9 @@ export function InboxWorkspace({
                   Karantindən çıxar
                 </button>
               </div>
-            )}
+            ) : null}
 
-            {(folder === 'spam' || activeDoc.folder === 'spam') && (
+            {activeDoc.folder === 'spam' && (
               <div className="bg-[#F3F4F6] border-b border-[#E5E7EB] px-4 py-2 flex items-center justify-between gap-3 text-[12.5px] text-[#374151] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Ban size={14} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
@@ -1048,7 +1493,7 @@ export function InboxWorkspace({
               </div>
             )}
 
-            {viewMode === 'masked' && activeDoc.special_category_m216 !== 1 && (
+            {effectiveViewMode === 'masked' && activeDoc.special_category_m216 !== 1 && (
               <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 flex items-center gap-2 text-[12.5px] text-emerald-800 shrink-0">
                 <ShieldCheck size={15} strokeWidth={1.85} className="text-emerald-600 shrink-0" />
                 <span className="truncate">
@@ -1059,8 +1504,16 @@ export function InboxWorkspace({
             )}
 
             {/* Reading Surface */}
-            <div className="flex-1 overflow-y-auto p-5 min-h-0">
-              {viewMode === 'split' && isScanView ? (
+            <div
+              className={`flex-1 overflow-y-auto min-h-0 ${
+                effectiveViewMode === 'original_file' ||
+                effectiveViewMode === 'split' ||
+                effectiveViewMode === 'photo'
+                  ? 'p-3.5'
+                  : 'p-5'
+              }`}
+            >
+              {effectiveViewMode === 'split' && isScanView ? (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full min-h-[420px] max-w-[960px] mx-auto">
                   <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm flex flex-col overflow-hidden min-h-[360px]">
                     <div className="h-10 px-3.5 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
@@ -1076,12 +1529,20 @@ export function InboxWorkspace({
                         </span>
                       </span>
                     </div>
-                    <div className="flex-1 bg-[#E6E3DC] p-4 flex items-center justify-center overflow-auto min-h-0">
-                      <img
-                        src={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview`}
-                        alt={activeDoc.original_filename}
-                        className="max-h-full max-w-full rounded-lg shadow-md object-contain"
-                      />
+                    <div className="flex-1 bg-[#E6E3DC] p-3 flex items-center justify-center overflow-auto min-h-0">
+                      <a
+                        href={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Fotonu tam aç"
+                        className="block max-h-full max-w-full cursor-zoom-in"
+                      >
+                        <img
+                          src={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview`}
+                          alt={activeDoc.original_filename}
+                          className="max-h-full max-w-full rounded-lg shadow-md object-contain"
+                        />
+                      </a>
                     </div>
                   </div>
 
@@ -1132,27 +1593,197 @@ export function InboxWorkspace({
                     </div>
                   </div>
                 </div>
-              ) : viewMode === 'photo' && isScanView ? (
+              ) : effectiveViewMode === 'photo' && isScanView ? (
                 <div className="max-w-[760px] mx-auto bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden flex flex-col">
-                  <div className="h-10 px-4 border-b border-[#F3F4F6] flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-medium text-[#374151]">
+                  <div className="h-10 px-4 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[12px] font-medium text-[#374151] truncate">
                       Orijinal foto · EXIF silinib
                     </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-medium whitespace-nowrap shrink-0">
-                      <Smartphone size={11} strokeWidth={1.75} />
-                      <span>
-                        {activeDoc.source_channel === 'mobile_scan' ? 'Mobil skan' : 'Skan təsviri'}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-medium whitespace-nowrap shrink-0">
+                        <Smartphone size={11} strokeWidth={1.75} />
+                        <span>
+                          {activeDoc.source_channel === 'mobile_scan' ? 'Mobil skan' : 'Skan təsviri'}
+                        </span>
                       </span>
-                    </span>
+                      <a
+                        data-testid="open-photo-raw-link"
+                        href={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <span>Fotonu tam aç</span>
+                        <ArrowUpRight size={12} strokeWidth={2} />
+                      </a>
+                    </div>
                   </div>
-                  <div className="bg-[#E6E3DC] p-6 flex items-center justify-center min-h-[420px]">
+                  <div className="bg-[#E6E3DC] p-4 flex items-start justify-center min-h-[420px]">
                     <img
                       src={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview`}
                       alt={activeDoc.original_filename}
-                      className="max-h-[560px] max-w-full rounded-lg shadow-md object-contain"
+                      className="w-full max-w-[540px] h-auto rounded-lg shadow-md border border-black/5 object-contain"
                     />
                   </div>
                 </div>
+              ) : effectiveViewMode === 'original_file' && !isScanView ? (
+                isPdfDoc ? (
+                  <div className="max-w-[740px] mx-auto bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden flex flex-col">
+                    <div className="h-10 px-4 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[12px] font-medium text-[#374151] truncate">
+                        Orijinal PDF səhifəsi · Toxunulmaz bayt nüsxəsi
+                      </span>
+                      <a
+                        href={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <span>PDF-i tam aç</span>
+                        <ArrowUpRight size={12} strokeWidth={2} />
+                      </a>
+                    </div>
+                    <div className="bg-[#E6E3DC] p-3.5 flex items-start justify-center min-h-[420px]">
+                      <img
+                        data-testid="original-pdf-page-img"
+                        src={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?page_img=1`}
+                        alt={activeDoc.original_filename}
+                        className="w-full max-w-[540px] h-auto rounded-lg shadow-md border border-black/5 bg-white"
+                      />
+                    </div>
+                  </div>
+                ) : isEmlDoc && parsedEml ? (
+                  <div className="max-w-[740px] mx-auto bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden flex flex-col">
+                    <div className="h-10 px-4 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Mail size={14} strokeWidth={1.75} className="text-[#2563EB] shrink-0" />
+                        <span className="text-[12px] font-medium text-[#374151] truncate">
+                          E-poçt Orijinal Zərfi (RFC-822)
+                        </span>
+                      </div>
+                      <a
+                        href={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <span>Orijinal .eml aç</span>
+                        <ArrowUpRight size={12} strokeWidth={2} />
+                      </a>
+                    </div>
+
+                    <div className="bg-[#F9FAFB] border-b border-[#E5E7EB] px-5 py-3.5 text-[12.5px] space-y-1.5">
+                      <div className="grid grid-cols-[110px_1fr] items-baseline gap-2">
+                        <span className="text-[#6B7280] font-medium">From:</span>
+                        <span
+                          className={`min-w-0 break-all ${
+                            isSpoofedSender
+                              ? 'rounded bg-red-50 border border-red-200 px-2 py-0.5 font-mono text-[12px] font-medium text-red-700'
+                              : 'font-mono text-[12px] text-[#111827]'
+                          }`}
+                        >
+                          {parsedEml.from}
+                        </span>
+                      </div>
+
+                      {parsedEml.returnPath && (
+                        <div className="grid grid-cols-[110px_1fr] items-baseline gap-2">
+                          <span className="text-[#6B7280] font-medium">Return-Path:</span>
+                          <span
+                            className={`min-w-0 break-all ${
+                              isSpoofedSender
+                                ? 'rounded bg-red-50 border border-red-200 px-2 py-0.5 font-mono text-[12px] font-medium text-red-700'
+                                : 'font-mono text-[12px] text-[#374151]'
+                            }`}
+                          >
+                            {parsedEml.returnPath}
+                          </span>
+                        </div>
+                      )}
+
+                      {parsedEml.replyTo && (
+                        <div className="grid grid-cols-[110px_1fr] items-baseline gap-2">
+                          <span className="text-[#6B7280] font-medium">Reply-To:</span>
+                          <span className="min-w-0 break-all font-mono text-[12px] text-[#374151]">
+                            {parsedEml.replyTo}
+                          </span>
+                        </div>
+                      )}
+
+                      {parsedEml.to && (
+                        <div className="grid grid-cols-[110px_1fr] items-baseline gap-2">
+                          <span className="text-[#6B7280] font-medium">To:</span>
+                          <span className="min-w-0 break-all font-mono text-[12px] text-[#374151]">
+                            {parsedEml.to}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-[110px_1fr] items-baseline gap-2">
+                        <span className="text-[#6B7280] font-medium">Mövzu:</span>
+                        <span className="min-w-0 font-semibold text-[#111827]">
+                          {parsedEml.subject}
+                        </span>
+                      </div>
+                    </div>
+
+                    {activeDoc.attachments && activeDoc.attachments.length > 0 && (
+                      <div className="px-5 py-2.5 border-b border-[#F3F4F6] bg-white flex flex-wrap items-center gap-1.5">
+                        {activeDoc.attachments.map((att, idx) => (
+                          <span
+                            key={`${att}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0"
+                          >
+                            <Paperclip size={11} strokeWidth={1.75} />
+                            <span>{att}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="px-7 py-6 text-[14px] leading-relaxed text-[#111827] whitespace-pre-wrap">
+                      {parsedEml.body}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="max-w-[740px] mx-auto bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden flex flex-col">
+                    <div className="h-10 px-4 border-b border-[#F3F4F6] flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText size={14} strokeWidth={1.75} className="text-[#2563EB] shrink-0" />
+                        <span className="text-[12px] font-medium text-[#374151] truncate">
+                          Word Sənədi (.docx) · Orijinal sənəd vərəqi
+                        </span>
+                      </div>
+                      <a
+                        href={`/api/documents/${encodeURIComponent(activeDoc.id)}/preview?raw=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <span>Faylı yüklə</span>
+                        <ArrowUpRight size={12} strokeWidth={2} />
+                      </a>
+                    </div>
+                    <div className="bg-[#E6E3DC] p-5 flex justify-center">
+                      <div className="w-full max-w-[640px] min-h-[420px] bg-white rounded-md shadow-md border border-black/5 px-10 py-9 text-[14px] leading-relaxed text-[#111827] whitespace-pre-wrap">
+                        {activeDoc.attachments && activeDoc.attachments.length > 0 && (
+                          <div className="mb-4 pb-3 border-b border-[#F3F4F6] flex flex-wrap items-center gap-1.5">
+                            {activeDoc.attachments.map((att, idx) => (
+                              <span
+                                key={`${att}-${idx}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3F4F6] text-[#374151] text-[11.5px] font-medium whitespace-nowrap shrink-0"
+                              >
+                                <Paperclip size={11} strokeWidth={1.75} />
+                                <span>{att}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {activeDoc.extracted_text_original}
+                      </div>
+                    </div>
+                  </div>
+                )
               ) : (
                 <div className="max-w-[680px] mx-auto bg-white rounded-xl border border-[#E5E7EB]/90 shadow-sm px-9 py-8 text-[14px] leading-relaxed text-[#111827] whitespace-pre-wrap">
                   {activeDoc.attachments && activeDoc.attachments.length > 0 && (
@@ -1169,11 +1800,11 @@ export function InboxWorkspace({
                     </div>
                   )}
                   {renderHighlightedDocumentText(
-                    viewMode === 'masked'
+                    effectiveViewMode === 'masked'
                       ? activeDoc.extracted_text_masked
                       : activeDoc.extracted_text_original,
                     activeDoc.evidence_quotes,
-                    viewMode === 'masked'
+                    effectiveViewMode === 'masked'
                   )}
                 </div>
               )}
@@ -1191,31 +1822,210 @@ export function InboxWorkspace({
       </section>
 
       {/* PANE 3: Right Editable Inspector */}
-      <aside className="w-[328px] xl:w-[356px] shrink-0 bg-white border-l border-[#E5E7EB] flex flex-col min-h-0">
+      <aside className="w-[328px] 2xl:w-[356px] shrink-0 bg-white border-l border-[#E5E7EB] flex flex-col min-h-0">
         {/* 48px Inspector Header */}
         <div className="h-12 shrink-0 border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-2">
           <h2 className="text-[13.5px] font-semibold text-[#111827] whitespace-nowrap">
             Yönləndirmə və Dərkənar
           </h2>
-          {activeDoc && (
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11.5px] font-medium whitespace-nowrap shrink-0 ${confidenceTone}`}
-            >
-              <Sparkles size={11} strokeWidth={1.85} />
-              <span>AI · {activeDoc.ai_confidence}%</span>
-            </span>
-          )}
+          {activeDoc &&
+            (activeDoc.folder === 'quarantine' ? (
+              <span
+                data-testid="inspector-header-pill"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11.5px] font-medium whitespace-nowrap shrink-0 bg-red-50 text-red-700 border-red-200"
+              >
+                <ShieldAlert size={11} strokeWidth={1.9} />
+                <span>Bloklanıb</span>
+              </span>
+            ) : activeDoc.folder === 'spam' ? (
+              <span
+                data-testid="inspector-header-pill"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11.5px] font-medium whitespace-nowrap shrink-0 bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]"
+              >
+                <Ban size={11} strokeWidth={1.85} />
+                <span>Spam · {activeDoc.ai_confidence}%</span>
+              </span>
+            ) : (
+              <span
+                data-testid="inspector-header-pill"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11.5px] font-medium whitespace-nowrap shrink-0 ${confidenceTone}`}
+              >
+                <Sparkles size={11} strokeWidth={1.85} />
+                <span>AI · {activeDoc.ai_confidence}%</span>
+              </span>
+            ))}
         </div>
 
         {!activeDoc ? (
           <div className="flex-1 flex items-center justify-center p-6 text-[12.5px] text-[#9CA3AF]">
             Sənəd seçilməyib
           </div>
+        ) : activeDoc.folder === 'spam' ? (
+          <>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5">
+              <div
+                data-testid="inspector-status-strip"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[11.5px]"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Ban size={13} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
+                  <span className="truncate font-medium text-[#374151]">
+                    Spam / Kənar Arxiv
+                  </span>
+                </div>
+                <span className="text-[#6B7280] whitespace-nowrap shrink-0">Arxiv</span>
+              </div>
+
+              <div
+                data-testid="spam-summary-panel"
+                className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3 space-y-2.5"
+              >
+                <div className="space-y-1">
+                  <div className="text-[11.5px] font-medium text-[#6B7280]">
+                    Filtrləmə səbəbi
+                  </div>
+                  <p className="text-[12.5px] text-[#111827] leading-relaxed">
+                    {activeDoc.reason_az ||
+                      'Rəsmi universitet müraciəti və ya kargüzarlıq sənədi kimi təsnif edilməyib.'}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-[#E5E7EB] flex items-start gap-2 text-[12px] text-[#4B5563] leading-snug">
+                  <ShieldCheck
+                    size={14}
+                    strokeWidth={1.85}
+                    className="text-[#6B7280] shrink-0 mt-0.5"
+                  />
+                  <span>Qanun 1308-IVQ qeydiyyatı tətbiq edilmir — AzDOC-a göndərilmir</span>
+                </div>
+              </div>
+
+              {activeDoc.derkenar_az && (
+                <div className="space-y-1">
+                  <div className="text-[11.5px] font-medium text-[#6B7280]">Arxiv qeydi</div>
+                  <div className="rounded-lg border border-[#E5E7EB] bg-white p-2.5 text-[12px] leading-snug text-[#4B5563]">
+                    {activeDoc.derkenar_az}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 border-t border-[#E5E7EB] bg-white shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+              <button
+                type="button"
+                data-testid="restore-to-inbox-footer-btn"
+                disabled={submitting}
+                onClick={() => handleDocAction('restore_to_inbox')}
+                className="w-full h-10 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white font-medium text-[13px] px-3.5 flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0"
+              >
+                <Inbox size={14} strokeWidth={1.9} />
+                <span>Gələnlərə qaytar</span>
+              </button>
+            </div>
+          </>
+        ) : activeDoc.folder === 'quarantine' ? (
+          <>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5">
+              <div
+                data-testid="inspector-status-strip"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-[11.5px] text-red-800"
+              >
+                <Lock size={13} strokeWidth={2} className="text-red-600 shrink-0" />
+                <span className="truncate font-medium">
+                  Karantində saxlanılır — AzDOC göndərişi bloklanıb
+                </span>
+              </div>
+
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[12px] font-medium text-[#374151]">Əsas icraçı</label>
+                  <span className="text-[11px] text-red-600 font-medium whitespace-nowrap">
+                    Bloklanıb
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled
+                  className="w-full h-8 px-2.5 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#6B7280] cursor-not-allowed opacity-90"
+                >
+                  <span className="truncate">{getUnitNameClient(finalUnitId)}</span>
+                  <Lock size={12} strokeWidth={2} className="text-red-600 shrink-0" />
+                </button>
+                <p className="text-[11.5px] text-[#6B7280] leading-snug">
+                  Səbəb:{' '}
+                  {activeDoc.reason_az ||
+                    activeDoc.injection_reason ||
+                    'Təhlükəsizlik siqnalı aşkarlandığı üçün karantinə alınıb.'}
+                </p>
+              </div>
+
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[12px] font-medium text-[#374151]">
+                    Forensik karantin qeydi
+                  </label>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10.5px] font-medium whitespace-nowrap shrink-0">
+                    <ShieldAlert size={10} strokeWidth={2} />
+                    <span>Yalnız oxunuş</span>
+                  </span>
+                </div>
+                <div
+                  data-testid="quarantine-hold-note"
+                  className="w-full rounded-lg border border-red-200 bg-red-50/40 px-2.5 py-2 text-[12px] leading-snug text-[#374151] min-h-[74px] whitespace-pre-wrap"
+                >
+                  {activeDoc.derkenar_az ||
+                    derkenarAz ||
+                    'Karantin yoxlaması tamamlanmadan AzDOC qeydiyyatı və yönləndirmə bloklanıb.'}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-2 text-[11.5px] text-[#4B5563] leading-snug">
+                Yönləndirmə, SLA və dərkənar redaktəsi yalnız sənəd yoxlanılıb karantindən
+                çıxarıldıqdan sonra aktivləşir.
+              </div>
+            </div>
+
+            <div className="p-3 border-t border-[#E5E7EB] bg-white space-y-2 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+              <div
+                data-testid="quarantine-lock-bar"
+                className="w-full h-10 rounded-lg bg-red-50 border border-red-200 px-3 flex items-center justify-center gap-1.5 text-[12.5px] font-medium text-red-800"
+              >
+                <Lock size={14} strokeWidth={2} className="text-red-600 shrink-0" />
+                <span className="truncate">Karantin — əvvəlcə yoxlayıb çıxarın</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="release-quarantine-footer-btn"
+                  disabled={submitting}
+                  onClick={() => handleDocAction('release_quarantine')}
+                  className="h-9 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-[12.5px] font-medium text-red-700 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <ShieldCheck size={13} strokeWidth={1.85} />
+                  <span>Karantindən çıxar</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleDocAction('mark_spam')}
+                  className="h-9 rounded-lg border border-[#E5E7EB] bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-[12.5px] font-medium text-[#374151] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Ban size={13} strokeWidth={1.75} />
+                  <span>Spam</span>
+                </button>
+              </div>
+            </div>
+          </>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5">
               {/* 1-line status strip */}
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[11.5px]">
+              <div
+                data-testid="inspector-status-strip"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[11.5px]"
+              >
                 <div className="flex items-center gap-1.5 min-w-0">
                   <UserCheck
                     size={13}
@@ -1238,7 +2048,7 @@ export function InboxWorkspace({
               </div>
 
               {/* Primary Unit Selector (36 BDU units) */}
-              <div className="space-y-1.5" ref={unitMenuRef}>
+              <div className="space-y-1 min-w-0" ref={unitMenuRef}>
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[12px] font-medium text-[#374151]">Əsas icraçı</label>
                   <span className="text-[11px] text-[#9CA3AF] whitespace-nowrap">
@@ -1251,15 +2061,15 @@ export function InboxWorkspace({
                     <button
                       type="button"
                       disabled
-                      className="w-full h-9 px-3 rounded-lg border border-[#D1D5DB] bg-[#F9FAFB] flex items-center justify-between gap-2 text-[13px] font-medium text-[#111827] cursor-not-allowed opacity-90"
+                      className="w-full h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-[#F9FAFB] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#111827] cursor-not-allowed opacity-90"
                     >
                       <span className="truncate">Rektorluq və Prorektorluqlar</span>
                       <Lock size={13} strokeWidth={1.85} className="text-red-600 shrink-0" />
                     </button>
-                    <div className="mt-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-[11px] font-medium whitespace-nowrap shrink-0">
-                        <Lock size={11} strokeWidth={1.85} />
-                        <span>
+                    <div className="mt-1">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-[11px] font-medium whitespace-nowrap shrink-0 max-w-full">
+                        <Lock size={11} strokeWidth={1.85} className="shrink-0" />
+                        <span className="truncate">
                           {activeDoc.m713_blocked_unit_name_az || 'Şikayət edilən bölmə'} bloklandı
                           (M.7.13)
                         </span>
@@ -1267,7 +2077,7 @@ export function InboxWorkspace({
                     </div>
                   </div>
                 ) : (
-                  <div className="relative">
+                  <div className="relative min-w-0">
                     <button
                       type="button"
                       data-testid="primary-unit-trigger"
@@ -1275,10 +2085,10 @@ export function InboxWorkspace({
                         setUnitMenuOpen((o) => !o);
                         setUnitSearch('');
                       }}
-                      className="w-full h-9 px-3 rounded-lg border border-[#D1D5DB] bg-white hover:border-[#9CA3AF] flex items-center justify-between gap-2 text-[13px] font-medium text-[#111827] transition-colors"
+                      className="w-full h-8 px-2.5 rounded-lg border border-[#D1D5DB] bg-white hover:border-[#9CA3AF] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#111827] transition-colors"
                     >
                       <span className="truncate">{getUnitNameClient(finalUnitId)}</span>
-                      <ChevronDown size={14} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
+                      <ChevronDown size={13} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
                     </button>
 
                     {unitMenuOpen && (
@@ -1359,7 +2169,7 @@ export function InboxWorkspace({
               </div>
 
               {/* Co-executors */}
-              <div className="space-y-1.5" ref={coMenuRef}>
+              <div className="space-y-1 min-w-0" ref={coMenuRef}>
                 <label className="block text-[12px] font-medium text-[#374151]">
                   Həmicraçı (istəyə bağlı)
                 </label>
@@ -1367,7 +2177,7 @@ export function InboxWorkspace({
                   {coExecutors.map((id) => (
                     <span
                       key={id}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[12px] font-medium whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[11.5px] font-medium whitespace-nowrap shrink-0"
                     >
                       <span>{getShortUnitNameClient(id)}</span>
                       <button
@@ -1383,60 +2193,58 @@ export function InboxWorkspace({
                     </span>
                   ))}
 
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCoMenuOpen((o) => !o);
-                        setCoSearch('');
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-[#D1D5DB] hover:border-[#2563EB] hover:text-[#2563EB] text-[12px] text-[#4B5563] whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      <Plus size={12} strokeWidth={2} />
-                      <span>Əlavə et</span>
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCoMenuOpen((o) => !o);
+                      setCoSearch('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-[#D1D5DB] hover:border-[#2563EB] hover:text-[#2563EB] text-[11.5px] text-[#4B5563] whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus size={12} strokeWidth={2} />
+                    <span>Əlavə et</span>
+                  </button>
 
-                    {coMenuOpen && (
-                      <div className="absolute left-0 mt-1 w-[250px] z-30 rounded-xl bg-white border border-[#E5E7EB] shadow-xl overflow-hidden">
-                        <div className="p-2 border-b border-[#F3F4F6]">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={coSearch}
-                            onChange={(e) => setCoSearch(e.target.value)}
-                            placeholder="Həmicraçı axtar..."
-                            className="w-full h-8 px-2.5 py-1 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
-                          />
-                        </div>
-                        <div className="max-h-[190px] overflow-y-auto p-1">
-                          {filteredCoUnits.length === 0 ? (
-                            <div className="p-2.5 text-center text-[11.5px] text-[#9CA3AF]">
-                              Bölmə tapılmadı
-                            </div>
-                          ) : (
-                            filteredCoUnits.map((u) => (
-                              <button
-                                key={u.id}
-                                type="button"
-                                onClick={() => {
-                                  setCoExecutors((prev) => [...prev, u.id]);
-                                  setCoMenuOpen(false);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] text-[#111827] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] truncate block"
-                              >
-                                {u.name_az}
-                              </button>
-                            ))
-                          )}
-                        </div>
+                  {coMenuOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl bg-white border border-[#E5E7EB] shadow-xl overflow-hidden">
+                      <div className="p-2 border-b border-[#F3F4F6]">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={coSearch}
+                          onChange={(e) => setCoSearch(e.target.value)}
+                          placeholder="Həmicraçı axtar..."
+                          className="w-full h-8 px-2.5 py-1 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[12px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
+                        />
                       </div>
-                    )}
-                  </div>
+                      <div className="max-h-[190px] overflow-y-auto p-1">
+                        {filteredCoUnits.length === 0 ? (
+                          <div className="p-2.5 text-center text-[11.5px] text-[#9CA3AF]">
+                            Bölmə tapılmadı
+                          </div>
+                        ) : (
+                          filteredCoUnits.map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => {
+                                setCoExecutors((prev) => [...prev, u.id]);
+                                setCoMenuOpen(false);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] text-[#111827] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] truncate block"
+                            >
+                              {u.name_az}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
               {/* SLA Tier */}
-              <div className="space-y-1.5">
+              <div className="space-y-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[12px] font-medium text-[#374151]">
                     İcra müddəti (SLA)
@@ -1445,38 +2253,50 @@ export function InboxWorkspace({
                     Qanun 1308-IVQ
                   </span>
                 </div>
-                <select
-                  value={slaTier}
-                  onChange={(e) => setSlaTier(e.target.value as SlaTier)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
-                >
-                  {SLA_TIER_LIST.map((tier) => {
-                    const due = formatAzDateClient(computeDueDateIsoClient(tier.working_days));
-                    return (
-                      <option key={tier.tier} value={tier.tier}>
-                        {tier.label_az} (Son: {due})
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="relative min-w-0">
+                  <select
+                    value={slaTier}
+                    onChange={(e) => setSlaTier(e.target.value as SlaTier)}
+                    className="w-full min-w-0 max-w-full h-8 pl-2.5 pr-6 appearance-none truncate rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
+                  >
+                    {SLA_TIER_LIST.map((tier) => {
+                      const due = formatAzDateClient(computeDueDateIsoClient(tier.working_days));
+                      return (
+                        <option key={tier.tier} value={tier.tier}>
+                          {tier.label_az} (Son: {due})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <ChevronDown
+                    size={12}
+                    className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+                  />
+                </div>
               </div>
 
               {/* Execution Type + Controlled */}
-              <div className="space-y-1.5">
+              <div className="space-y-1 min-w-0">
                 <label className="block text-[12px] font-medium text-[#374151]">İcra növü</label>
-                <div className="flex items-center gap-2.5">
-                  <select
-                    value={executionType}
-                    onChange={(e) => setExecutionType(e.target.value as ExecutionType)}
-                    className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-white text-[13px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
-                  >
-                    {EXECUTION_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <label className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#374151] whitespace-nowrap shrink-0 cursor-pointer select-none">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="relative flex-1 min-w-0">
+                    <select
+                      value={executionType}
+                      onChange={(e) => setExecutionType(e.target.value as ExecutionType)}
+                      className="w-full min-w-0 max-w-full h-8 pl-2.5 pr-6 appearance-none truncate rounded-lg border border-[#D1D5DB] bg-white text-[12.5px] text-[#111827] focus:outline-none focus:border-[#2563EB]"
+                    >
+                      {EXECUTION_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={12}
+                      className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280]"
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#374151] whitespace-nowrap shrink-0 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={controlled}
@@ -1489,7 +2309,7 @@ export function InboxWorkspace({
               </div>
 
               {/* Derkenar Draft */}
-              <div className="space-y-1.5">
+              <div className="space-y-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[12px] font-medium text-[#374151]">
                     Dərkənar layihəsi
@@ -1516,14 +2336,14 @@ export function InboxWorkspace({
                     setDerkenarDirty(true);
                     setDerkenarAz(e.target.value);
                   }}
-                  rows={4}
-                  className="w-full rounded-lg border border-[#D1D5DB] p-2.5 text-[12.5px] leading-relaxed text-[#111827] resize-y focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  rows={3}
+                  className="w-full min-w-0 max-w-full rounded-lg border border-[#D1D5DB] px-2.5 py-2 text-[12.5px] leading-snug min-h-[74px] text-[#111827] resize-y focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                 />
               </div>
             </div>
 
             {/* Sticky Bottom Bar — ONLY 3 BUTTONS */}
-            <div className="p-3 border-t border-[#E5E7EB] bg-white space-y-2 shrink-0">
+            <div className="p-3 border-t border-[#E5E7EB] bg-white space-y-2 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
               {activeDoc.folder === 'sent' || activeDoc.status === 'sent_to_azdoc' ? (
                 <div className="w-full h-10 rounded-lg bg-emerald-50 border border-emerald-200 px-3 flex items-center justify-between gap-2 text-[12.5px] font-medium text-emerald-800">
                   <span className="inline-flex items-center gap-1.5 truncate">
@@ -1546,7 +2366,7 @@ export function InboxWorkspace({
                 <button
                   type="button"
                   data-testid="approve-azdoc-btn"
-                  disabled={submitting}
+                  disabled={submitting || finalUnitId === 'out-of-scope-spam'}
                   onClick={handleApprove}
                   className="w-full h-10 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white font-medium text-[13px] px-3.5 flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0"
                 >
