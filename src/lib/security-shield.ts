@@ -643,6 +643,11 @@ const M216_ALLOWLIST_STRIP_PATTERNS: RegExp[] = [
   /psixoloji\s+problemlər\w*\s*["»”']?\s*fənn\w*/g,
   /fənn\w*\s+tədris\s+olunur/g,
   /(?:açıq|interaktiv)\s+dərs\w*/g,
+  /eksperimental\s+onkoloji\s+cərrahiyyə\s+mərkəz\w*/g,
+  /onkoloji\s+(?:cərrahiyyə\s+)?(?:mərkəz|institut|tədqiqat|kafedra|şöbə)\w*/g,
+  /biotibbi\s+tədqiqatlar\s+və\s+texnologiyalar\s+mərkəz\w*/g,
+  /tibb\s+fakültə\w*/g,
+  /universitet\w*\s+xəstəxana\w*/g,
 ];
 
 const M216_CLINICAL_PATTERNS: Array<{ label: string; regex: RegExp }> = [
