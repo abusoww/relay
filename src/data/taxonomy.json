@@ -1,0 +1,267 @@
+{
+  "metadata": {
+    "institution": "Bakı Dövlət Universiteti (BDU)",
+    "source_verified_date": "2026-12-18",
+    "total_official_units": 36,
+    "breakdown": "16 Faculties + 20 Administrative Departments & Centers (+ 1 OUT_OF_SCOPE_SPAM guard category)",
+    "sources": [
+      "https://bsu.edu.az (Rəsmi struktur: fakültələr, mərkəzlər və şöbələr)",
+      "https://e-qanun.az/framework/31045 (Vətəndaşların müraciətləri haqqında Qanun 1308-IVQ: M.6.4, M.7.9, M.7.10, M.7.13, M.8.1.5, M.9.2, M.10.1–10.4)",
+      "https://e-qanun.az/framework/19675 (Fərdi məlumatlar haqqında Qanun 998-IIIQ: M.2.1.6, M.14)",
+      "https://azdoc.az (AzDOC Pro — BDU elektron sənəd dövriyyəsi)"
+    ],
+    "note": "Public institutional taxonomy & verified statutory rules — 100% config-driven JSON, seeded into SQLite `departments` table and instantly swappable for AKCSC dataset."
+  },
+  "special_guard_categories": [
+    {
+      "id": "out-of-scope-spam",
+      "type": "guard",
+      "name_az": "Spam / Kənar (BDU sənədi deyil)",
+      "name_en": "Spam / Unrelated (Not a BDU Document)",
+      "existing_system": "Relay Guard",
+      "scope": ["Kommersiya reklamı", "Təsadüfi BDU-ya aid olmayan foto", "Şəxsi çek / mənasız mətn"],
+      "routing_behavior": "Park in Spam / Kənar folder — NEVER force-route to a faculty or AzDOC. (Note: genuine citizen appeals outside BDU jurisdiction use M.7.10 3-day forwarding, NOT Spam!)",
+      "examples": [
+        "Commercial ads / marketing spam",
+        "Random non-BDU photos (water bottle, selfie, meme)",
+        "Personal receipts / unrelated third-party mail",
+        "Gibberish / blank junk"
+      ]
+    }
+  ],
+  "faculties": [
+    {"id": "fac-huquq", "type": "faculty", "name_az": "Hüquq fakültəsi", "name_en": "Faculty of Law", "existing_system": "AzDOC Pro / SEMS", "scope": ["Hüquq fakültəsi tədris və imtahan apellyasiyaları", "Dekanlıq arayışları", "Tələbə intizam və akademik müraciətləri"]},
+    {"id": "fac-filologiya", "type": "faculty", "name_az": "Filologiya fakültəsi", "name_en": "Faculty of Philology", "existing_system": "AzDOC Pro / SEMS", "scope": ["Filologiya fakültəsi tədris, dilçilik və ədəbiyyat kafedraları", "Buraxılış işi və imtahan apellyasiyaları", "Dekanlıq arayışları"]},
+    {"id": "fac-bmi", "type": "faculty", "name_az": "Beynəlxalq münasibətlər və iqtisadiyyat fakültəsi", "name_en": "Faculty of International Relations and Economics", "existing_system": "AzDOC Pro / SEMS", "scope": ["BMİ fakültəsi tədris və imtahan məsələləri", "İqtisadiyyat və beynəlxalq münasibətlər kafedraları", "Dekanlıq müraciətləri"]},
+    {"id": "fac-biologiya", "type": "faculty", "name_az": "Biologiya fakültəsi", "name_en": "Faculty of Biology", "existing_system": "AzDOC Pro / SEMS", "scope": ["Biologiya fakültəsi laboratoriya və tədris məsələləri", "İmtahan apellyasiyaları və təcrübə", "Dekanlıq arayışları"]},
+    {"id": "fac-ekologiya", "type": "faculty", "name_az": "Ekologiya və torpaqşünaslıq fakültəsi", "name_en": "Faculty of Ecology and Soil Science", "existing_system": "AzDOC Pro / SEMS", "scope": ["Ekologiya və torpaqşünaslıq tədris və çöl ekspedisiyaları", "Kafedra və dekanlıq müraciətləri"]},
+    {"id": "fac-kimya", "type": "faculty", "name_az": "Kimya fakültəsi", "name_en": "Faculty of Chemistry", "existing_system": "AzDOC Pro / SEMS", "scope": ["Kimya fakültəsi laboratoriyaları və reaktiv təminatı", "Tədris, imtahan apellyasiyası və dekanlıq arayışları"]},
+    {"id": "fac-fizika", "type": "faculty", "name_az": "Fizika fakültəsi", "name_en": "Faculty of Physics", "existing_system": "AzDOC Pro / SEMS", "scope": ["Fizika fakültəsi tədris, kvant mexanikası və fizika kafedraları", "İmtahan apellyasiyası və dekanlıq müraciətləri"]},
+    {"id": "fac-geologiya", "type": "faculty", "name_az": "Geologiya fakültəsi", "name_en": "Faculty of Geology", "existing_system": "AzDOC Pro / SEMS", "scope": ["Geologiya fakültəsi laboratoriya, geoloji təcrübə və tədris məsələləri", "Dekanlıq müraciətləri"]},
+    {"id": "fac-cografiya", "type": "faculty", "name_az": "Coğrafiya fakültəsi", "name_en": "Faculty of Geography", "existing_system": "AzDOC Pro / SEMS", "scope": ["Coğrafiya fakültəsi tədris, kartoqrafiya və təcrübə müraciətləri", "Dekanlıq arayışları"]},
+    {"id": "fac-serqsunasliq", "type": "faculty", "name_az": "Şərqşünaslıq fakültəsi", "name_en": "Faculty of Oriental Studies", "existing_system": "AzDOC Pro / SEMS", "scope": ["Şərqşünaslıq fakültəsi dil kafedraları və mübadilə", "Tədris və dekanlıq müraciətləri"]},
+    {"id": "fac-jurnalistika", "type": "faculty", "name_az": "Jurnalistika fakültəsi", "name_en": "Faculty of Journalism", "existing_system": "AzDOC Pro / SEMS", "scope": ["Jurnalistika fakültəsi tədris, media təcrübəsi və studiya", "Dekanlıq müraciətləri"]},
+    {"id": "fac-sep", "type": "faculty", "name_az": "Sosial elmlər və psixologiya fakültəsi", "name_en": "Faculty of Social Sciences and Psychology", "existing_system": "AzDOC Pro / SEMS", "scope": ["SEP fakültəsi sosiologiya, fəlsəfə və psixologiya tədrisi", "İmtahan və dekanlıq müraciətləri"]},
+    {"id": "fac-ism", "type": "faculty", "name_az": "İnformasiya və sənəd menecmenti fakültəsi", "name_en": "Faculty of Information and Document Management", "existing_system": "AzDOC Pro / SEMS", "scope": ["İSM fakültəsi kitabxanaçılıq, arxivşünaslıq və sənəd menecmenti tədrisi", "Dekanlıq müraciətləri"]},
+    {"id": "fac-tarix", "type": "faculty", "name_az": "Tarix fakültəsi", "name_en": "Faculty of History", "existing_system": "AzDOC Pro / SEMS", "scope": ["Tarix fakültəsi kafedraları, arxeologiya və tarix konfransları", "Tədris və dekanlıq müraciətləri"]},
+    {"id": "fac-trk", "type": "faculty", "name_az": "Tətbiqi riyaziyyat və kibernetika fakültəsi", "name_en": "Faculty of Applied Mathematics and Cybernetics", "existing_system": "AzDOC Pro / SEMS", "scope": ["TRK fakültəsi kompüter elmləri, informasiya təhlükəsizliyi (kibertəhlükəsizlik) və tətbiqi riyaziyyat tədrisi", "İmtahan və dekanlıq müraciətləri"]},
+    {"id": "fac-mr", "type": "faculty", "name_az": "Mexanika-riyaziyyat fakültəsi", "name_en": "Faculty of Mechanics and Mathematics", "existing_system": "AzDOC Pro / SEMS", "scope": ["Mexanika-riyaziyyat fakültəsi riyazi analiz, cəbr və mexanika tədrisi", "Köçürülmə, imtahan və dekanlıq müraciətləri"]}
+  ],
+  "key_administrative_units": [
+    {
+      "id": "unit-smis",
+      "type": "admin_unit",
+      "name_az": "Sənədlər və müraciətlərlə iş şöbəsi",
+      "name_en": "Department of Documents and Appeals",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Daxil olan rəsmi məktubların qeydiyyatı", "Ümumi vətəndaş müraciətləri", "Dərkənar layihəsi və icra nəzarəti", "Arxiv və kargüzarlıq"]
+    },
+    {
+      "id": "unit-rektorluq",
+      "type": "admin_unit",
+      "name_az": "Rektorluq və Prorektorluqlar",
+      "name_en": "Rectorate and Vice-Rectorates",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Nazirlik və dövlət qurumlarından rəsmi məktublar", "Strateji qərarlar və əmrlər", "Rəsmi etik/korrupsiya araşdırmaları (M.9.2 / M.7.13 məxfi!)"]
+    },
+    {
+      "id": "unit-ttiom",
+      "type": "admin_unit",
+      "name_az": "Tədrisin təşkili və idarə olunması Mərkəzi",
+      "name_en": "Center for Organization and Management of Teaching",
+      "existing_system": "SEMS (sems.bsu.edu.az)",
+      "scope": ["Tədris planları", "Akademik məzuniyyət", "Köçürülmə və bərpa", "İmtahan və kredit məsələləri", "Transkript və akademik arayış"]
+    },
+    {
+      "id": "unit-magistratura",
+      "type": "admin_unit",
+      "name_az": "Magistratura və doktorantura şöbəsi",
+      "name_en": "Master's and Doctoral Studies Department",
+      "existing_system": "SEMS / AzDOC Pro",
+      "scope": ["Magistratura qəbul və təhsil məsələləri", "Doktorantura və dissertantura", "Elmi rəhbər təyini və müdafiə sənədləri"]
+    },
+    {
+      "id": "unit-ktm",
+      "type": "admin_unit",
+      "name_az": "Keyfiyyət Təminatı Mərkəzi",
+      "name_en": "Quality Assurance Center",
+      "existing_system": "TKTA Monitorinq",
+      "scope": ["Tədris keyfiyyətinin monitorinqi", "Daxili və xarici akkreditasiya", "Özünütəhlil hesabatları", "Sillabus keyfiyyəti"]
+    },
+    {
+      "id": "unit-itm",
+      "type": "admin_unit",
+      "name_az": "İnformasiya Texnologiyaları Mərkəzi",
+      "name_en": "Information Technology Center",
+      "existing_system": "SEMS / AzDOC Pro / bsu.edu.az",
+      "scope": ["SEMS giriş və parol bərpası", "Elektron kabinet texniki dəstək", "İnformasiya təhlükəsizliyi", "Rəqəmsallaşma və sistem inteqrasiyası"]
+    },
+    {
+      "id": "unit-maliyye",
+      "type": "admin_unit",
+      "name_az": "Maliyyə Təminat Departamenti (Mühasibatlıq)",
+      "name_en": "Finance Department (Accounting)",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Təhsil haqqı ödənişləri və güzəştlər", "Təqaüd ödənişləri", "Əməkhaqqı arayışı", "Mühasibatlıq, satınalma və maliyyə-təsərrüfat sənədləri"]
+    },
+    {
+      "id": "unit-hr",
+      "type": "admin_unit",
+      "name_az": "İnsan resursları şöbəsi",
+      "name_en": "Human Resources Department",
+      "existing_system": "AzDOC Pro",
+      "scope": ["İşə qəbul və kadr məsələləri", "Əmək məzuniyyəti və ezamiyyət", "Əmək kitabçası və iş yerindən arayış", "Müəllim-professor heyəti müsabiqələri"]
+    },
+    {
+      "id": "unit-beynelxalq",
+      "type": "admin_unit",
+      "name_az": "Beynəlxalq əlaqələr şöbəsi",
+      "name_en": "International Relations Department",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Erasmus+ və mübadilə proqramları", "Xarici universitetlərlə memorandumlar (MoU)", "Beynəlxalq qrant və əməkdaşlıq məktubları"]
+    },
+    {
+      "id": "unit-xarici-telebe",
+      "type": "admin_unit",
+      "name_az": "Xarici tələbələrlə iş şöbəsi",
+      "name_en": "International Students Office",
+      "existing_system": "AzDOC Pro / SEMS",
+      "scope": ["Əcnəbi tələbələrin qəbulu", "Miqrasiya, viza və müvəqqəti yaşayış arayışları", "Hazırlıq fakültəsi müraciətləri"]
+    },
+    {
+      "id": "unit-elm-innovasiya",
+      "type": "admin_unit",
+      "name_az": "Elmi fəaliyyətin təşkili və innovasiyalar Mərkəzi",
+      "name_en": "Center for Organization of Scientific Activity and Innovations",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Elmi konfranslar və qrant layihələri", "Patent, innovasiya və startap təşəbbüsləri", "Elmi nəşrlər və tədqiqat hesabatları"]
+    },
+    {
+      "id": "unit-tim",
+      "type": "admin_unit",
+      "name_az": "Tələbə İnkişaf Mərkəzi",
+      "name_en": "Student Development Center",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Tələbə təşəbbüsləri, klublar və hakatonlar", "Şəxsi inkişaf təlimləri və seminarlar", "Tələbə tədbirləri və sosial layihələr"]
+    },
+    {
+      "id": "unit-karyera",
+      "type": "admin_unit",
+      "name_az": "Karyera və məzunlarla iş Mərkəzi",
+      "name_en": "Career and Alumni Center",
+      "existing_system": "AzDOC Pro",
+      "scope": ["İstehsalat təcrübəsi və vakansiyalar", "Şirkətlərlə karyera əməkdaşlığı", "Məzun sorğuları və tövsiyə məktubları"]
+    },
+    {
+      "id": "unit-humanitar",
+      "type": "admin_unit",
+      "name_az": "Humanitar məsələlər və gənclər siyasəti şöbəsi",
+      "name_en": "Humanitarian Affairs and Youth Policy Department",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Tələbə yataqxanası və sosial dəstək", "Gənclər təşkilatları və könüllülük", "Tələbə sosial güzəştləri"]
+    },
+    {
+      "id": "unit-pr",
+      "type": "admin_unit",
+      "name_az": "İctimaiyyətlə əlaqələr və informasiya şöbəsi",
+      "name_en": "Public Relations and Information Department",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Media və mətbuat sorğuları (24 saatlıq M.10.4)", "Rəsmi açıqlamalar və müsahibələr", "BDU rəsmi sayt/sosial media yayımları"]
+    },
+    {
+      "id": "unit-kitabxana",
+      "type": "admin_unit",
+      "name_az": "Elmi Kitabxana",
+      "name_en": "Scientific Library",
+      "existing_system": "EBSCO / Kitabxana Portalı",
+      "scope": ["Elmi mənbələrə çıxış", "EBSCO və beynəlxalq bazalar", "Kitab fondu və dissertasiya oxu zalı"]
+    },
+    {
+      "id": "unit-sabah",
+      "type": "admin_unit",
+      "name_az": "SABAH Mərkəzi",
+      "name_en": "SABAH Center",
+      "existing_system": "SEMS",
+      "scope": ["SABAH qruplarının tədris və tələbə müraciətləri"]
+    },
+    {
+      "id": "unit-medeniyyet",
+      "type": "admin_unit",
+      "name_az": "Mədəniyyət-yaradıcılıq Mərkəzi",
+      "name_en": "Culture and Creativity Center",
+      "existing_system": "AzDOC Pro",
+      "scope": ["Mədəni tədbirlər, festivallar, yaradıcılıq dərnəkləri və akt zalı sorğuları"]
+    },
+    {
+      "id": "unit-idman",
+      "type": "admin_unit",
+      "name_az": "İdman-sağlamlıq Mərkəzi",
+      "name_en": "Sports and Health Center",
+      "existing_system": "AzDOC Pro",
+      "scope": ["İdman yarışları, bölmələr, idman zalı və tələbə yığmaları"]
+    },
+    {
+      "id": "unit-psixoloji",
+      "type": "admin_unit",
+      "name_az": "Psixoloji yardım Sektoru",
+      "name_en": "Psychological Support Sector",
+      "existing_system": "AzDOC Pro (Məxfi)",
+      "scope": ["Tələbə psixoloji dəstək müraciətləri (Xüsusi kateqoriyalı məlumat — Maddə 2.1.6 — bulud AI-yə göndərilmir!)"]
+    }
+  ],
+  "statutory_sla_rules_az": {
+    "legal_basis": "Azərbaycan Respublikasının 'Vətəndaşların müraciətləri haqqında' Qanunu (1308-IVQ: M.6.4, M.7.9, M.7.10, M.7.13, M.8.1.5, M.9.2, M.10.1–10.4) — https://e-qanun.az/framework/31045",
+    "tiers": [
+      {
+        "tier": "IMMEDIATE_24H",
+        "label_az": "Dərhal / 24 saat (Maddə 10.4)",
+        "working_days": 1,
+        "notes": "Vaxt keçdikdə əhəmiyyətini itirə biləcək təcili məlumat sorğuları (məs. media, sabahkı imtahan)"
+      },
+      {
+        "tier": "FORWARDING_3D",
+        "label_az": "Aidiyyəti üzrə yönləndirmə / Çoxbölməli surət (Maddə 7.10)",
+        "working_days": 3,
+        "notes": "Səlahiyyətə aid olmayan müraciətin aidiyyəti üzrə göndərilməsi və ya bir neçə bölməyə aid müraciətin surətinin 3 iş günü ərzində göndərilməsi (M.7.9 = 7 iş günü qurumlararası sorğu)"
+      },
+      {
+        "tier": "STANDARD_STATUTORY",
+        "label_az": "Standart qanuni müddət (Maddə 10.1 & 10.3)",
+        "working_days": 15,
+        "notes": "Ümumi vətəndaş/tələbə müraciətləri və hərbi qulluqçuların/ailə üzvlərinin müraciətləri"
+      },
+      {
+        "tier": "ETHICS_INVESTIGATION_20D",
+        "label_az": "Xidməti / korrupsiya araşdırması (Maddə 9.2 · M.7.13 Məxfi)",
+        "working_days": 20,
+        "notes": "Korrupsiya/xidməti pozuntu araşdırması (+10 iş günü uzadıla bilər). M.7.13: şikayət edilən bölməyə göndərmək QADAĞANDIR!"
+      },
+      {
+        "tier": "EXTENDED_INVESTIGATION",
+        "label_az": "Əlavə öyrənilmə / yoxlama (Maddə 10.1)",
+        "working_days": 30,
+        "notes": "Çoxbölməli yoxlama, komissiya və ya əlavə sənəd araşdırması tələb olunduqda"
+      }
+    ],
+    "statutory_guards": {
+      "M_6_4_unsigned_anonymous": "İmzasız və ya anonim müraciətlər M.6.4 üzrə qeydiyyat/təsdiq xəbərdarlığı alır",
+      "M_7_13_conflict_of_interest": "Şikayət edilən subyektə/fakültəyə yönləndirmə QADAĞANDIR — avtomatik Rektorluğa (confidential=1) kilidlənir",
+      "M_8_1_5_repeat_appeal": "Eyni şəxsin təkrar müraciəti lokal HMAC(FİN) ilə aşkarlanıb xəbərdarlıq edilir"
+    },
+    "legal_extension_policy": {
+      "code": "LEGAL_EXTENSION_MAX",
+      "label_az": "Qanuni uzatma limiti (Maddə 10.2)",
+      "additional_working_days": 30,
+      "ethics_additional_working_days": 10,
+      "inter_agency_inquiry_m_7_9_days": 7,
+      "requires_applicant_notice": true
+    }
+  },
+  "pii_classification_law_998_iiiq": {
+    "legal_basis": "Azərbaycan Respublikasının 'Fərdi məlumatlar haqqında' Qanunu (998-IIIQ: Maddə 2.1.6, Maddə 14) — https://e-qanun.az/framework/19675",
+    "standard_pii": ["FIN-kod (7 char)", "Phone (+994 / 050..099)", "Email address", "Full name & patronymic (with AZ inflections)", "ID/Passport serial (AZE/AA)", "Date of birth", "Home address", "Bank card / IBAN (AZ..)"],
+    "special_category_pii_art_2_1_6": ["Health / medical diagnosis (səhhət, diaqnoz, xəstəlik, tibbi arayış)", "Psychological support (personal/clinical context like 'psixoloji yardım/dəstək/problemim', 'psixoloq', 'depressiya' — AFTER stripping BDU unit allowlist AND academic course titles like '\"Genderin psixoloji problemləri\" fənni'!)", "Disability (əlillik)", "Criminal record (məhkumluq)", "Family / personal life details"],
+    "special_category_egress_policy": "HARD-BLOCK external cloud egress whenever context-aware Maddə 2.1.6 triggers — route strictly to local Ollama/vLLM or Tier 3 local deterministic classifier!",
+    "hidden_metadata_surfaces": ["Uploaded filename (e.g. Eliyev_Murad_7AB49KQ.pdf -> doc_<uuid>)", "Email headers (From/Reply-To/CC in .eml)", "Image EXIF GPS/camera metadata (stripped via magick -auto-orient -strip before Vision!)"]
+  }
+}
