@@ -7,6 +7,8 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_KEYS = new Set([
   'auto_route_enabled',
+  'auto_route_min_confidence',
+  'auto_route_require_signature',
   'auto_advance_enabled',
   'strict_onprem_scans',
   'shortcuts_enabled',
@@ -29,6 +31,12 @@ export async function GET() {
     return NextResponse.json({
       settings: {
         auto_route_enabled: s.auto_route_enabled === 'true',
+        auto_route_enabled_at: s.auto_route_enabled_at || '',
+        auto_route_min_confidence: Math.min(
+          98,
+          Math.max(70, Number(s.auto_route_min_confidence || '85') || 85)
+        ),
+        auto_route_require_signature: s.auto_route_require_signature === 'true',
         auto_advance_enabled: s.auto_advance_enabled !== 'false',
         strict_onprem_scans: s.strict_onprem_scans === 'true',
         shortcuts_enabled: s.shortcuts_enabled !== 'false',
@@ -73,6 +81,42 @@ export async function PATCH(request: NextRequest) {
       body.bdu_onprem_url = check.normalizedUrl ?? '';
     }
 
+    const prevSettings = getSettings(db);
+    const prevMap = prevSettings as unknown as Record<string, string | undefined>;
+    const prevAutoRoute = prevSettings.auto_route_enabled === 'true';
+
+    const nextAzdocMode =
+      typeof body.azdoc_mode === 'string'
+        ? body.azdoc_mode.trim() === 'live'
+          ? 'live'
+          : 'sandbox'
+        : prevSettings.azdoc_mode === 'live'
+          ? 'live'
+          : 'sandbox';
+    const nextAzdocLiveUrl =
+      typeof body.azdoc_live_url === 'string'
+        ? body.azdoc_live_url.trim()
+        : (prevSettings.azdoc_live_url || '').trim();
+    if (nextAzdocMode === 'live') {
+      if (!nextAzdocLiveUrl) {
+        return NextResponse.json(
+          { ok: false, error: 'AzDOC canlı rejimi üçün etibarlı URL (https://...) daxil edin' },
+          { status: 400 }
+        );
+      }
+      try {
+        const parsedUrl = new URL(nextAzdocLiveUrl);
+        if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+          throw new Error('bad protocol');
+        }
+      } catch {
+        return NextResponse.json(
+          { ok: false, error: 'AzDOC canlı URL formatı yanlışdır (http:// və ya https:// tələb olunur)' },
+          { status: 400 }
+        );
+      }
+    }
+
     const updatedKeys: string[] = [];
     for (const [k, rawVal] of Object.entries(body)) {
       if (!ALLOWED_KEYS.has(k)) continue;
@@ -81,30 +125,71 @@ export async function PATCH(request: NextRequest) {
         if (typeof rawVal !== 'string') continue;
         const trimmed = rawVal.trim();
         if (!trimmed || /^[•*]+$/.test(trimmed)) continue;
+        if ((prevMap[k] || '') === trimmed) continue;
         setSetting(db, k, trimmed);
         updatedKeys.push(k);
         continue;
       }
 
+      if (k === 'auto_route_min_confidence') {
+        const parsed = Number(rawVal);
+        if (Number.isFinite(parsed)) {
+          const clamped = String(Math.min(98, Math.max(70, Math.round(parsed))));
+          if ((prevMap[k] || '85') !== clamped) {
+            setSetting(db, k, clamped);
+            updatedKeys.push(k);
+          }
+        }
+        continue;
+      }
+
+      if (k === 'auto_route_enabled' && typeof rawVal === 'boolean') {
+        const nextStr = rawVal ? 'true' : 'false';
+        if (prevAutoRoute !== rawVal) {
+          setSetting(db, k, nextStr);
+          // Record exact activation timestamp so Auto-Route ONLY applies to new docs arriving AFTER enabling!
+          if (rawVal && (!prevAutoRoute || !prevSettings.auto_route_enabled_at)) {
+            setSetting(db, 'auto_route_enabled_at', new Date().toISOString());
+          } else if (!rawVal) {
+            setSetting(db, 'auto_route_enabled_at', '');
+          }
+          updatedKeys.push(k);
+        }
+        continue;
+      }
+
       if (typeof rawVal === 'boolean') {
-        setSetting(db, k, rawVal ? 'true' : 'false');
-        updatedKeys.push(k);
+        const nextStr = rawVal ? 'true' : 'false';
+        const defaultBool = k === 'auto_advance_enabled' || k === 'shortcuts_enabled' ? 'true' : 'false';
+        const prevStr = prevMap[k] ?? defaultBool;
+        if (prevStr !== nextStr) {
+          setSetting(db, k, nextStr);
+          updatedKeys.push(k);
+        }
       } else if (typeof rawVal === 'string') {
-        setSetting(db, k, rawVal.trim());
-        updatedKeys.push(k);
+        const nextStr = rawVal.trim();
+        const prevStr = prevMap[k] ?? '';
+        if (prevStr !== nextStr) {
+          setSetting(db, k, nextStr);
+          updatedKeys.push(k);
+        }
       }
     }
 
+    const afterSettings = getSettings(db);
     if (updatedKeys.length > 0) {
-      const s = getSettings(db);
       appendAuditLog(db, {
-        actor: s.active_clerk_name || 'N. Abuşov',
+        actor: afterSettings.active_clerk_name || 'N. Abuşov',
         action: 'Sistem ayarları yeniləndi',
         details: { keys: updatedKeys.filter((k) => k !== 'azdoc_live_key') },
       });
     }
 
-    return NextResponse.json({ ok: true, updated: updatedKeys });
+    return NextResponse.json({
+      ok: true,
+      updated: updatedKeys,
+      auto_route_enabled_at: afterSettings.auto_route_enabled_at || '',
+    });
   } catch (err) {
     console.error('[PATCH /api/settings]', err);
     return NextResponse.json({ ok: false, error: 'Ayarlar yadda saxlanılmadı' }, { status: 500 });

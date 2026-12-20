@@ -5,10 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import mammoth from 'mammoth';
 import { simpleParser } from 'mailparser';
-import type { SignatureStatus } from './types';
+import { getDataPaths } from './db';
+import { extractCleanDocxTextAndImages } from './docx-normalizer';
+import type { AttachmentFileMeta, SignatureStatus } from './types';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const EXEC_TIMEOUT_MS = 5000;
+const EXEC_TIMEOUT_MS = 12000;
 const EXEC_MAX_BUFFER = 5 * 1024 * 1024;
 
 export interface IngestedPayload {
@@ -19,8 +21,10 @@ export interface IngestedPayload {
   mimeType: string;
   processingChannel: 'A' | 'B';
   fileSha256: string;
+  fileSizeBytes: number;
   pageCount: number;
   attachments: string[];
+  attachmentFiles: AttachmentFileMeta[];
   extractedTextOriginal: string;
   signatureStatus: SignatureStatus;
   signatureIssuer: string | null;
@@ -177,7 +181,7 @@ function hasMultipleRfc822HeadersAtStart(headAscii: string): boolean {
   const requiredMatches = new Set<string>();
   let started = false;
 
-  for (const rawLine of lines.slice(0, 25)) {
+  for (const rawLine of lines.slice(0, 200)) {
     const line = rawLine.trimEnd();
     if (line === '') {
       if (started) break;
@@ -262,9 +266,36 @@ function detectBufferFormat(buffer: Buffer, filename: string, providedMime?: str
     return { kind: 'image', mimeType: 'image/webp', extensionMismatchRepaired: false };
   }
 
-  const head2048 = buffer.subarray(0, 2048);
-  const hasNulInHead = head2048.includes(0);
-  const headAscii = head2048.toString('latin1');
+  // Native ISO-BMFF HEIC / HEIF / AVIF photo detection (iPhone/macOS photos)
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(4, 8).toString('ascii') === 'ftyp'
+  ) {
+    const brand = buffer.subarray(8, 12).toString('ascii').toLowerCase();
+    if (
+      brand === 'heic' ||
+      brand === 'heix' ||
+      brand === 'hevc' ||
+      brand === 'hevx' ||
+      brand === 'heif' ||
+      brand === 'mif1' ||
+      brand === 'msf1' ||
+      brand === 'avif'
+    ) {
+      return {
+        kind: 'image',
+        mimeType: brand === 'avif' ? 'image/avif' : 'image/heic',
+        extensionMismatchRepaired: false,
+      };
+    }
+  }
+  if (ext === '.heic' || ext === '.heif') {
+    return { kind: 'image', mimeType: 'image/heic', extensionMismatchRepaired: false };
+  }
+
+  const head24k = buffer.subarray(0, 24576);
+  const hasNulInHead = head24k.includes(0);
+  const headAscii = head24k.toString('latin1');
   if (
     ext === '.eml' ||
     (!hasNulInHead && hasMultipleRfc822HeadersAtStart(headAscii))
@@ -408,16 +439,42 @@ export async function inspectPdfSignature(pdfPath: string): Promise<{
 }
 
 async function convertToPreviewJpg(inputPath: string, outputJpgPath: string): Promise<void> {
-  await runExecFile('/usr/bin/magick', [
-    inputPath,
-    '-auto-orient',
-    '-strip',
-    '-resize',
-    '1600x1600>',
-    '-quality',
-    '85',
-    outputJpgPath,
-  ]);
+  try {
+    await runExecFile('/usr/bin/magick', [
+      inputPath,
+      '-auto-orient',
+      '-strip',
+      '-resize',
+      '1600x1600>',
+      '-quality',
+      '85',
+      outputJpgPath,
+    ]);
+  } catch (magickErr) {
+    // Fallback via heif-convert for edge iOS HEIC/HEIF streams
+    const lower = inputPath.toLowerCase();
+    if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+      const tmpJpg = `${outputJpgPath}.heif.jpg`;
+      try {
+        await runExecFile('/usr/bin/heif-convert', ['-q', '88', inputPath, tmpJpg]);
+        await runExecFile('/usr/bin/magick', [
+          tmpJpg,
+          '-auto-orient',
+          '-strip',
+          '-resize',
+          '1600x1600>',
+          '-quality',
+          '85',
+          outputJpgPath,
+        ]);
+        await fs.unlink(tmpJpg).catch(() => {});
+        return;
+      } catch {
+        await fs.unlink(tmpJpg).catch(() => {});
+      }
+    }
+    throw magickErr;
+  }
 }
 
 interface ExtractedFragment {
@@ -532,10 +589,48 @@ async function extractDocx(
   maxImages: number
 ): Promise<ExtractedFragment> {
   try {
-    const raw = await mammoth.extractRawText({ path: docxPath });
-    const trimmedText = (raw.value ?? '').trim();
+    let cleanText = '';
+    let uniqueMedia: Array<{ entry: string; sizeBytes: number; sha256: string }> = [];
+    let hadComplexContainers = false;
 
-    if (trimmedText.length >= 30) {
+    try {
+      const cleanRes = await extractCleanDocxTextAndImages(docxPath);
+      cleanText = cleanRes.text;
+      uniqueMedia = cleanRes.uniqueMediaEntries;
+      hadComplexContainers = cleanRes.hadComplexContainers;
+    } catch {
+      // fall back to mammoth below
+    }
+
+    let mammothText = '';
+    try {
+      const raw = await mammoth.extractRawText({ path: docxPath });
+      mammothText = (raw.value ?? '')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    } catch {
+      mammothText = '';
+    }
+
+    // Prefer our normalized visual-order XML text when complex OOXML containers existed
+    // (eliminates 25-blank-line voids & mc:Fallback duplication), else pick the richer text!
+    const trimmedText =
+      hadComplexContainers && cleanText.length >= 20
+        ? cleanText
+        : cleanText.length >= mammothText.length
+          ? cleanText
+          : mammothText;
+
+    // Extract SHA-256 deduplicated large embedded images (>=20KB) whenever text is sparse (<240 chars)
+    // so scanned applications pasted inside Word documents (e.g. Diplom4.docx, İşə qəbul2.docx)
+    // ALWAYS get Vision OCR + preview image!
+    const largeMediaEntries = uniqueMedia.filter((m) => m.sizeBytes >= 20 * 1024);
+    const shouldExtractImages =
+      maxImages > 0 &&
+      (trimmedText.length < 30 || (trimmedText.length < 240 && largeMediaEntries.length > 0));
+
+    if (!shouldExtractImages && trimmedText.length >= 30) {
       return {
         processingChannel: 'A',
         pageCount: 1,
@@ -549,22 +644,29 @@ async function extractDocx(
     }
 
     const visionImagePaths: string[] = [];
-    if (maxImages > 0) {
-      let entries: string[] = [];
-      try {
-        const listRes = await runExecFile('/usr/bin/unzip', ['-Z1', docxPath]);
-        entries = listRes.stdout
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(
-            (entry) =>
-              /^word\/media\/[^/]+\.(png|jpe?g|webp|bmp|tiff?)$/i.test(entry) &&
-              !entry.includes('..') &&
-              !entry.startsWith('/')
-          )
-          .slice(0, maxImages);
-      } catch {
-        entries = [];
+    if (shouldExtractImages) {
+      let entries: string[] = (
+        largeMediaEntries.length > 0 ? largeMediaEntries : uniqueMedia
+      )
+        .map((m) => m.entry)
+        .slice(0, maxImages);
+
+      if (entries.length === 0) {
+        try {
+          const listRes = await runExecFile('/usr/bin/unzip', ['-Z1', docxPath]);
+          entries = listRes.stdout
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(
+              (entry) =>
+                /^word\/media\/[^/]+\.(png|jpe?g|webp|bmp|tiff?)$/i.test(entry) &&
+                !entry.includes('..') &&
+                !entry.startsWith('/')
+            )
+            .slice(0, maxImages);
+        } catch {
+          entries = [];
+        }
       }
 
       for (let i = 0; i < entries.length; i++) {
@@ -580,7 +682,11 @@ async function extractDocx(
           continue;
         }
 
-        const outPath = getPreviewOutPath(previewsDir, docId, startImageIndex + visionImagePaths.length);
+        const outPath = getPreviewOutPath(
+          previewsDir,
+          docId,
+          startImageIndex + visionImagePaths.length
+        );
         await convertToPreviewJpg(extractedPath, outPath);
         visionImagePaths.push(outPath);
       }
@@ -588,7 +694,7 @@ async function extractDocx(
 
     return {
       processingChannel: visionImagePaths.length > 0 ? 'B' : 'A',
-      pageCount: 1,
+      pageCount: Math.max(1, visionImagePaths.length),
       extractedTextOriginal: trimmedText,
       signatureStatus: 'none_detected',
       signatureIssuer: null,
@@ -694,10 +800,12 @@ async function extractEml(
   buffer: Buffer,
   docId: string,
   previewsDir: string,
+  attachmentsDir: string,
   tmpDir: string
 ): Promise<{
   fragment: ExtractedFragment;
   attachments: string[];
+  attachmentFiles: AttachmentFileMeta[];
 }> {
   const parsed = await simpleParser(buffer);
   const fromHeader =
@@ -736,6 +844,31 @@ async function extractEml(
   const attachmentNames: string[] = allAttachments.map(
     (att, idx) => att.filename || `attachment_${idx + 1}`
   );
+  const attachmentFiles: AttachmentFileMeta[] = [];
+
+  if (allAttachments.length > 0) {
+    const docAttDir = path.join(attachmentsDir, docId);
+    await fs.mkdir(docAttDir, { recursive: true });
+    for (let i = 0; i < allAttachments.length; i++) {
+      const att = allAttachments[i];
+      if (!Buffer.isBuffer(att.content) || att.content.length === 0) continue;
+      const rawName = (att.filename || `attachment_${i + 1}`).trim();
+      const safeBase = path.basename(rawName).replace(/[^a-zA-Z0-9._\-\u00C0-\u024F\u0400-\u04FF ]+/g, '_').slice(0, 120) || `attachment_${i + 1}`;
+      const storedPath = path.join(docAttDir, `${i}_${safeBase}`);
+      await fs.writeFile(storedPath, att.content);
+      const detectedAtt = detectBufferFormat(att.content, rawName, att.contentType);
+      attachmentFiles.push({
+        index: i,
+        filename: rawName,
+        mime_type:
+          detectedAtt.kind !== 'unsupported'
+            ? detectedAtt.mimeType
+            : (att.contentType || 'application/octet-stream'),
+        size_bytes: att.content.length,
+        stored_path: storedPath,
+      });
+    }
+  }
 
   let signatureStatus: SignatureStatus = 'none_detected';
   let signatureIssuer: string | null = null;
@@ -744,20 +877,43 @@ async function extractEml(
   let pageCount = 1;
   let unpackedCount = 0;
 
-  for (let i = 0; i < allAttachments.length && unpackedCount < 3; i++) {
-    const att = allAttachments[i];
-    if (!Buffer.isBuffer(att.content) || att.content.length === 0) continue;
+  // Prioritize real document attachments (PDF/DOCX -> large/non-inline images & text)
+  // so tiny inline signature icons (cid:, <15KB) never starve real petition files!
+  const prioritizedCandidates = allAttachments
+    .map((att, i) => {
+      if (!Buffer.isBuffer(att.content) || att.content.length === 0) return null;
+      const attName = att.filename || `attachment_${i + 1}`;
+      const detected = detectBufferFormat(att.content, attName, att.contentType);
+      if (
+        detected.kind !== 'pdf' &&
+        detected.kind !== 'docx' &&
+        detected.kind !== 'image' &&
+        detected.kind !== 'text'
+      ) {
+        return null;
+      }
+      const isTinyInlineImg =
+        detected.kind === 'image' &&
+        att.content.length < 15 * 1024 &&
+        Boolean(att.related || att.contentDisposition === 'inline' || att.cid);
+      const priority =
+        detected.kind === 'pdf' || detected.kind === 'docx'
+          ? 0
+          : isTinyInlineImg
+            ? 2
+            : 1;
+      return { att, i, attName, detected, priority, isTinyInlineImg };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => a.priority - b.priority || a.i - b.i);
 
-    const attName = att.filename || `attachment_${i + 1}`;
-    const detected = detectBufferFormat(att.content, attName, att.contentType);
-    if (
-      detected.kind !== 'pdf' &&
-      detected.kind !== 'docx' &&
-      detected.kind !== 'image' &&
-      detected.kind !== 'text'
-    ) {
+  for (const candidate of prioritizedCandidates) {
+    if (unpackedCount >= 3) break;
+    // Skip tiny inline signature logos if we already have email body or higher-priority attachments
+    if (candidate.isTinyInlineImg && (bodyText.length >= 20 || unpackedCount > 0)) {
       continue;
     }
+    const { att, i, attName, detected } = candidate;
 
     unpackedCount += 1;
     if (detected.kind === 'text') {
@@ -835,6 +991,7 @@ async function extractEml(
 
   return {
     attachments: attachmentNames,
+    attachmentFiles,
     fragment: {
       processingChannel: visionImagePaths.length > 0 ? 'B' : 'A',
       pageCount,
@@ -863,10 +1020,10 @@ export async function extractDocumentFromBuffer(params: {
   const docId = sanitizeDocId(params.docId) ?? `doc_${crypto.randomBytes(4).toString('hex')}`;
   const fileSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 
-  const uploadsDir = path.join(process.cwd(), 'data', 'uploads');
-  const previewsDir = path.join(process.cwd(), 'data', 'previews');
+  const { uploadsDir, previewsDir, attachmentsDir } = getDataPaths();
   await fs.mkdir(uploadsDir, { recursive: true });
   await fs.mkdir(previewsDir, { recursive: true });
+  await fs.mkdir(attachmentsDir, { recursive: true });
 
   const safeExt = sanitizeExt(originalFilename);
   const storedFilePath = path.join(uploadsDir, `${docId}${safeExt}`);
@@ -881,8 +1038,10 @@ export async function extractDocumentFromBuffer(params: {
       mimeType: 'application/octet-stream',
       processingChannel: 'A',
       fileSha256,
+      fileSizeBytes: 0,
       pageCount: 0,
       attachments: [],
+      attachmentFiles: [],
       extractedTextOriginal: '',
       signatureStatus: 'none_detected',
       signatureIssuer: null,
@@ -903,8 +1062,10 @@ export async function extractDocumentFromBuffer(params: {
       mimeType: detected.mimeType,
       processingChannel: 'A',
       fileSha256,
+      fileSizeBytes: buffer.length,
       pageCount: 0,
       attachments: [],
+      attachmentFiles: [],
       extractedTextOriginal: '',
       signatureStatus: 'none_detected',
       signatureIssuer: null,
@@ -921,6 +1082,7 @@ export async function extractDocumentFromBuffer(params: {
   try {
     let fragment: ExtractedFragment;
     let attachments: string[] = [];
+    let attachmentFiles: AttachmentFileMeta[] = [];
 
     if (detected.kind === 'pdf') {
       fragment = await extractPdf(storedFilePath, docId, previewsDir, tmpDir, 0, 3);
@@ -930,9 +1092,10 @@ export async function extractDocumentFromBuffer(params: {
       fragment = await extractImage(storedFilePath, docId, previewsDir, 0);
     } else if (detected.kind === 'eml') {
       try {
-        const emlResult = await extractEml(buffer, docId, previewsDir, tmpDir);
+        const emlResult = await extractEml(buffer, docId, previewsDir, attachmentsDir, tmpDir);
         fragment = emlResult.fragment;
         attachments = emlResult.attachments;
+        attachmentFiles = emlResult.attachmentFiles;
       } catch {
         fragment = {
           processingChannel: 'A',
@@ -967,8 +1130,10 @@ export async function extractDocumentFromBuffer(params: {
       mimeType: detected.mimeType,
       processingChannel: fragment.processingChannel,
       fileSha256,
+      fileSizeBytes: buffer.length,
       pageCount: fragment.pageCount,
       attachments,
+      attachmentFiles,
       extractedTextOriginal: fragment.extractedTextOriginal,
       signatureStatus: fragment.signatureStatus,
       signatureIssuer: fragment.signatureIssuer,

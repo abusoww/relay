@@ -61,9 +61,8 @@ export async function GET(request: NextRequest) {
         const urgent3d = unitDocs.filter((d) => d.sla_tier === 'FORWARDING_3D').length;
         const confidentialCount = unitDocs.filter(
           (d) =>
-            d.m713_conflict_lock === 1 ||
-            d.confidential === 1 ||
-            d.special_category_m216 === 1
+            (d.m713_conflict_lock === 1 || d.confidential === 1) &&
+            d.special_category_m216 !== 1
         ).length;
         const localOnlyCount = unitDocs.filter((d) => d.special_category_m216 === 1).length;
         const nearestDue = unitDocs.length > 0 ? unitDocs[0].due_date_iso : null;

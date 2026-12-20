@@ -1,10 +1,16 @@
 node_modules/
 .next/
 .env*
-data/*.db*
-data/uploads/
-data/previews/
-data/seed_assets/
-data/qa_screenshots/
+/data/
+/backups/
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.log
+.DS_Store
 tsconfig.tsbuildinfo
+
+
 

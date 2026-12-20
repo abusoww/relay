@@ -4,7 +4,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
-const BASE = 'http://localhost:3000';
+const BASE = (process.env.RELAY_VIDEO_URL || 'http://localhost:3099').trim();
+const BASE_PORT = Number.parseInt(new URL(BASE).port || '80', 10);
+if (BASE_PORT === 3000 && process.env.ALLOW_LIVE_RESET !== '1') {
+  console.error(
+    'ABORT: Refusing to reset live :3000 database during video recording! ' +
+      'Point RELAY_VIDEO_URL to an isolated :3099 server (RELAY_DATA_DIR=/tmp/...) or set ALLOW_LIVE_RESET=1.'
+  );
+  process.exit(1);
+}
 const CHROME = '/usr/bin/google-chrome-stable';
 const OUT_MP4 = '/home/klass/bdu_hackhatone/demo_samples/relay_backup_demo.mp4';
 

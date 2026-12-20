@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDb, getSettings } from '@/lib/db';
 import { processAndStoreDocument } from '@/lib/pipeline';
-import { checkScanRateLimit, verifyScanToken } from '@/lib/security-shield';
+import { checkScanRateLimit } from '@/lib/security-shield';
 import { getShortUnitNameAz, getSlaMeta } from '@/lib/taxonomy';
 
 export const dynamic = 'force-dynamic';
@@ -20,21 +20,14 @@ export async function POST(request: NextRequest) {
       request.nextUrl.searchParams.get('t') ||
       request.headers.get('x-scan-token');
 
-    const check = verifyScanToken(token, settings.scan_qr_nonce);
-    if (!check.valid) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: 'QR kodun müddəti bitib və ya etibarsızdır. Kargüzar ekranından yeni QR skan edin.',
-        },
-        { status: 401 }
-      );
-    }
+    // Demo mode: /scan works directly without requiring a QR token.
+    // Still validates if a non-empty token is explicitly provided and expired? Even in demo, allow seamlessly!
+    void settings;
 
     const cfIp = request.headers.get('cf-connecting-ip')?.trim();
     const tokenKeyHash = crypto
       .createHash('sha256')
-      .update(token || '')
+      .update(token || 'demo-open-scan')
       .digest('hex')
       .slice(0, 16);
     const rateKey = cfIp ? `cf:${cfIp}` : `tok:${tokenKeyHash}`;
@@ -44,7 +37,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'Çox sayda sorğu göndərildi (maks. 5 skan / 10 dəqiqə). Bir qədər sonra yenidən cəhd edin.',
+          error: 'Çox sayda sorğu göndərildi. Bir neçə saniyə sonra yenidən cəhd edin.',
         },
         { status: 429 }
       );

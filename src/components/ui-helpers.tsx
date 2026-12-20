@@ -36,6 +36,19 @@ export function formatShortDateAz(iso: string | null | undefined): string {
   return `${m[3]}.${m[2]}.${m[1]}`;
 }
 
+export function formatDateTimeAz(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return formatShortDateAz(iso);
+  const baku = new Date(d.getTime() + 4 * 3600_000);
+  const dd = String(baku.getUTCDate()).padStart(2, '0');
+  const mm = String(baku.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = baku.getUTCFullYear();
+  const hh = String(baku.getUTCHours()).padStart(2, '0');
+  const min = String(baku.getUTCMinutes()).padStart(2, '0');
+  return `${dd}.${mm}.${yyyy} · ${hh}:${min}`;
+}
+
 export function shortSha256(hash: string | null | undefined): string {
   if (!hash || hash.length < 12) return hash || '—';
   return `${hash.slice(0, 4)}...${hash.slice(-4)}`;

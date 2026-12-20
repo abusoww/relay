@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { appendAuditLog } from '@/lib/audit';
-import { enrichDocument, getDb, getSettings, safeJsonArray, setSetting, toPlain } from '@/lib/db';
+import { enrichDocument, getDb, getSettings, runWithBusyRetry, safeJsonArray, setSetting, toPlain } from '@/lib/db';
 import {
   buildAutoDerkenarAz,
   computeDueDateIso,
@@ -116,195 +116,201 @@ export async function POST(
 
     const now = new Date().toISOString();
     let regNumber: string | null = null;
+    let earlyResp: NextResponse | null = null;
 
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const freshDoc = toPlain<DocumentRow>(
-        db.prepare('SELECT * FROM documents WHERE id = ?').get(id)
-      );
-      if (!freshDoc) {
-        db.exec('ROLLBACK');
-        return NextResponse.json({ ok: false, error: 'Sənəd tapılmadı' }, { status: 404 });
-      }
-      if (
-        freshDoc.folder === 'quarantine' ||
-        freshDoc.folder === 'spam' ||
-        freshDoc.status === 'completed'
-      ) {
-        db.exec('ROLLBACK');
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              freshDoc.status === 'completed'
-                ? 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.'
-                : 'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.',
-          },
-          { status: 409 }
+    runWithBusyRetry(() => {
+      earlyResp = null;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const freshDoc = toPlain<DocumentRow>(
+          db.prepare('SELECT * FROM documents WHERE id = ?').get(id)
         );
-      }
-
-      regNumber = freshDoc.reg_number;
-      if (!regNumber) {
-        const seqRow = toPlain<{ value: string }>(
-          db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
-        );
-        let nextSeq = Number(seqRow?.value || '4182') + 1;
-        regNumber = `VM-${nextSeq}`;
-        while (db.prepare('SELECT 1 FROM documents WHERE reg_number = ?').get(regNumber)) {
-          nextSeq += 1;
-          regNumber = `VM-${nextSeq}`;
+        if (!freshDoc) {
+          db.exec('ROLLBACK');
+          earlyResp = NextResponse.json({ ok: false, error: 'Sənəd tapılmadı' }, { status: 404 });
+          return;
         }
-        setSetting(db, 'last_reg_seq', String(nextSeq));
-      }
+        if (
+          freshDoc.folder === 'quarantine' ||
+          freshDoc.folder === 'spam' ||
+          freshDoc.status === 'completed'
+        ) {
+          db.exec('ROLLBACK');
+          earlyResp = NextResponse.json(
+            {
+              ok: false,
+              error:
+                freshDoc.status === 'completed'
+                  ? 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.'
+                  : 'Karantin və ya Spam qovluğundakı sənəd birbaşa AzDOC-a göndərilə bilməz — əvvəlcə Gələnlərə qaytarın.',
+            },
+            { status: 409 }
+          );
+          return;
+        }
 
-      // Check existing azdoc_inbox row to preserve in_progress status on re-approval
-      const existingAz = toPlain<{ id: number; status: 'new' | 'in_progress' | 'completed' }>(
-        db.prepare('SELECT id, status FROM azdoc_inbox WHERE doc_id = ?').get(id)
-      );
-      if (existingAz?.status === 'completed') {
-        db.exec('ROLLBACK');
-        return NextResponse.json(
-          {
-            ok: false,
-            error: 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.',
-          },
-          { status: 409 }
+        regNumber = freshDoc.reg_number;
+        if (!regNumber) {
+          const seqRow = toPlain<{ value: string }>(
+            db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
+          );
+          let nextSeq = Number(seqRow?.value || '4182') + 1;
+          regNumber = `VM-${nextSeq}`;
+          while (db.prepare('SELECT 1 FROM documents WHERE reg_number = ?').get(regNumber)) {
+            nextSeq += 1;
+            regNumber = `VM-${nextSeq}`;
+          }
+          setSetting(db, 'last_reg_seq', String(nextSeq));
+        }
+
+        const existingAz = toPlain<{ id: number; status: 'new' | 'in_progress' | 'completed' }>(
+          db.prepare('SELECT id, status FROM azdoc_inbox WHERE doc_id = ?').get(id)
         );
-      }
+        if (existingAz?.status === 'completed') {
+          db.exec('ROLLBACK');
+          earlyResp = NextResponse.json(
+            {
+              ok: false,
+              error: 'Tamamlanmış sənəd yenidən təsdiqlənib AzDOC-a göndərilə bilməz.',
+            },
+            { status: 409 }
+          );
+          return;
+        }
 
-      const nextAzStatus = existingAz?.status === 'in_progress' ? 'in_progress' : 'new';
-      const nextDocStatus =
-        nextAzStatus === 'in_progress' || freshDoc.status === 'in_progress'
-          ? 'in_progress'
-          : 'sent_to_azdoc';
+        const nextAzStatus = existingAz?.status === 'in_progress' ? 'in_progress' : 'new';
+        const nextDocStatus =
+          nextAzStatus === 'in_progress' || freshDoc.status === 'in_progress'
+            ? 'in_progress'
+            : 'sent_to_azdoc';
 
-      db.prepare(
-        `UPDATE documents
-         SET reg_number = ?,
-             final_unit_id = ?,
-             co_executors_json = ?,
-             sla_tier = ?,
-             sla_working_days = ?,
-             sla_law_article = ?,
-             due_date_iso = ?,
-             execution_type = ?,
-             controlled = ?,
-             derkenar_az = ?,
-             folder = 'sent',
-             status = ?,
-             operator_override = ?,
-             updated_at = ?
-         WHERE id = ?`
-      ).run(
-        regNumber,
-        finalUnitId,
-        JSON.stringify(coExecutors),
-        slaMeta.tier,
-        slaMeta.working_days,
-        slaMeta.law_article,
-        dueDateIso,
-        executionType,
-        controlled,
-        derkenarAz,
-        nextDocStatus,
-        operatorOverride,
-        now,
-        id
-      );
-
-      // Upsert into azdoc_inbox
-      if (existingAz) {
         db.prepare(
-          `UPDATE azdoc_inbox
-           SET reg_number = ?, unit_id = ?, co_executors_json = ?, derkenar_az = ?,
-               sla_law_article = ?, due_date_iso = ?, controlled = ?, status = ?, updated_at = ?
+          `UPDATE documents
+           SET reg_number = ?,
+               final_unit_id = ?,
+               co_executors_json = ?,
+               sla_tier = ?,
+               sla_working_days = ?,
+               sla_law_article = ?,
+               due_date_iso = ?,
+               execution_type = ?,
+               controlled = ?,
+               derkenar_az = ?,
+               folder = 'sent',
+               status = ?,
+               operator_override = ?,
+               updated_at = ?
            WHERE id = ?`
         ).run(
           regNumber,
           finalUnitId,
           JSON.stringify(coExecutors),
-          derkenarAz,
+          slaMeta.tier,
+          slaMeta.working_days,
           slaMeta.law_article,
           dueDateIso,
+          executionType,
           controlled,
-          nextAzStatus,
-          now,
-          existingAz.id
-        );
-      } else {
-        db.prepare(
-          `INSERT INTO azdoc_inbox (
-            doc_id, reg_number, unit_id, co_executors_json, derkenar_az,
-            sla_law_article, due_date_iso, controlled, status, delivered_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
-        ).run(
-          id,
-          regNumber,
-          finalUnitId,
-          JSON.stringify(coExecutors),
           derkenarAz,
-          slaMeta.law_article,
-          dueDateIso,
-          controlled,
+          nextDocStatus,
+          operatorOverride,
           now,
-          now
+          id
         );
-      }
 
-      // Silent safe precedent memory: ONLY on clean non-quarantined, non-fraud, non-spam, non-M216, non-confidential overrides!
-      if (
-        operatorOverride === 1 &&
-        freshDoc.injection_detected === 0 &&
-        (freshDoc.fraud_risk_level || 'none') === 'none' &&
-        freshDoc.quarantine_released === 0 &&
-        freshDoc.ai_suggested_unit_id !== 'out-of-scope-spam' &&
-        freshDoc.special_category_m216 === 0 &&
-        freshDoc.confidential === 0 &&
-        freshDoc.m713_conflict_lock === 0
-      ) {
-        const safeSummary = maskPiiLocal(freshDoc.summary_az || freshDoc.subject_title || '')
-          .maskedText.replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 120);
-        if (safeSummary.length >= 8) {
+        if (existingAz) {
           db.prepare(
-            `INSERT INTO routing_memory (masked_summary, ai_unit_id, final_unit_id, sla_tier, created_at)
-             VALUES (?, ?, ?, ?, ?)`
-          ).run(safeSummary, freshDoc.ai_suggested_unit_id, finalUnitId, slaMeta.tier, now);
-          const memRow = toPlain<{ value: string }>(
-            db.prepare("SELECT value FROM app_settings WHERE key = 'memory_ver'").get()
+            `UPDATE azdoc_inbox
+             SET reg_number = ?, unit_id = ?, co_executors_json = ?, derkenar_az = ?,
+                 sla_law_article = ?, due_date_iso = ?, controlled = ?, status = ?, updated_at = ?
+             WHERE id = ?`
+          ).run(
+            regNumber,
+            finalUnitId,
+            JSON.stringify(coExecutors),
+            derkenarAz,
+            slaMeta.law_article,
+            dueDateIso,
+            controlled,
+            nextAzStatus,
+            now,
+            existingAz.id
           );
-          const nextMemVer = Number(memRow?.value || '1') + 1;
-          setSetting(db, 'memory_ver', String(nextMemVer));
+        } else {
+          db.prepare(
+            `INSERT INTO azdoc_inbox (
+              doc_id, reg_number, unit_id, co_executors_json, derkenar_az,
+              sla_law_article, due_date_iso, controlled, status, delivered_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
+          ).run(
+            id,
+            regNumber,
+            finalUnitId,
+            JSON.stringify(coExecutors),
+            derkenarAz,
+            slaMeta.law_article,
+            dueDateIso,
+            controlled,
+            now,
+            now
+          );
         }
-      }
 
-      appendAuditLog(db, {
-        actor,
-        action: operatorOverride ? 'Kargüzar düzəlişi + göndərildi' : 'AzDOC-a göndərildi',
-        docId: id,
-        aiUnit: freshDoc.ai_suggested_unit_id,
-        finalUnit: finalUnitId,
-        operatorOverride,
-        details: {
-          reg_number: regNumber,
-          sla_tier: slaMeta.tier,
-          co_executors: coExecutors,
-          azdoc_mode: settings.azdoc_mode || 'sandbox',
-        },
-        inTransaction: true,
-      });
+        if (
+          operatorOverride === 1 &&
+          freshDoc.injection_detected === 0 &&
+          (freshDoc.fraud_risk_level || 'none') === 'none' &&
+          freshDoc.quarantine_released === 0 &&
+          freshDoc.ai_suggested_unit_id !== 'out-of-scope-spam' &&
+          freshDoc.special_category_m216 === 0 &&
+          freshDoc.confidential === 0 &&
+          freshDoc.m713_conflict_lock === 0
+        ) {
+          const safeSummary = maskPiiLocal(freshDoc.summary_az || freshDoc.subject_title || '')
+            .maskedText.replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 120);
+          if (safeSummary.length >= 8) {
+            db.prepare(
+              `INSERT INTO routing_memory (masked_summary, ai_unit_id, final_unit_id, sla_tier, created_at)
+               VALUES (?, ?, ?, ?, ?)`
+            ).run(safeSummary, freshDoc.ai_suggested_unit_id, finalUnitId, slaMeta.tier, now);
+            const memRow = toPlain<{ value: string }>(
+              db.prepare("SELECT value FROM app_settings WHERE key = 'memory_ver'").get()
+            );
+            const nextMemVer = Number(memRow?.value || '1') + 1;
+            setSetting(db, 'memory_ver', String(nextMemVer));
+          }
+        }
 
-      db.exec('COMMIT');
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
+        appendAuditLog(db, {
+          actor,
+          action: operatorOverride ? 'Kargüzar düzəlişi + göndərildi' : 'AzDOC-a göndərildi',
+          docId: id,
+          aiUnit: freshDoc.ai_suggested_unit_id,
+          finalUnit: finalUnitId,
+          operatorOverride,
+          details: {
+            reg_number: regNumber,
+            sla_tier: slaMeta.tier,
+            co_executors: coExecutors,
+            azdoc_mode: settings.azdoc_mode || 'sandbox',
+          },
+          inTransaction: true,
+        });
+
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw err;
       }
-      throw err;
-    }
+    });
+
+    if (earlyResp) return earlyResp;
 
     const updated = toPlain<DocumentRow>(
       db.prepare('SELECT * FROM documents WHERE id = ?').get(id)

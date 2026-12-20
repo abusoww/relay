@@ -11,7 +11,7 @@ export interface DepartmentRecord {
   category_label_az?: string;
 }
 
-export type DocFolder = 'inbox' | 'sent' | 'quarantine' | 'spam';
+export type DocFolder = 'inbox' | 'sent' | 'quarantine' | 'spam' | 'archive';
 
 export type DocStatus =
   | 'pending_review'
@@ -62,6 +62,22 @@ export interface FraudFlag {
   evidence_az: string;
 }
 
+export interface SummaryBrief {
+  headline_az: string;
+  who_az: string;
+  what_az: string;
+  when_az: string;
+  action_az: string;
+}
+
+export interface AttachmentFileMeta {
+  index: number;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  stored_path?: string;
+}
+
 export interface DocumentRow {
   id: string;
   reg_number: string | null;
@@ -70,11 +86,13 @@ export interface DocumentRow {
   stored_file_path: string;
   preview_image_path: string | null;
   mime_type: string;
-  source_channel: 'web_upload' | 'mobile_scan' | 'api_upload' | 'seed';
+  source_channel: 'web_upload' | 'mobile_scan' | 'api_upload' | 'email_inbound' | 'seed';
   processing_channel: 'A' | 'B';
   file_sha256: string;
+  file_size_bytes?: number;
   page_count: number;
   attachments_json: string;
+  attachment_files_json?: string;
 
   extracted_text_original: string;
   extracted_text_masked: string;
@@ -92,6 +110,7 @@ export interface DocumentRow {
   evidence_quotes_json: string;
   reason_az: string;
   summary_az: string;
+  summary_brief_json?: string | null;
 
   final_unit_id: string;
   co_executors_json: string;
@@ -117,6 +136,7 @@ export interface DocumentRow {
   duplicate_of_doc_id: string | null;
   repeat_appeal_of_doc_id: string | null;
   operator_override: number;
+  auto_routed?: number;
   fraud_risk_level: FraudRiskLevel;
   fraud_flags_json: string;
 
@@ -132,7 +152,11 @@ export interface DocumentSummary extends DocumentRow {
   evidence_quotes: string[];
   co_executors: string[];
   attachments: string[];
+  attachment_files: AttachmentFileMeta[];
+  file_size_bytes: number;
+  auto_routed: number;
   fraud_flags: FraudFlag[];
+  summary_brief: SummaryBrief;
 }
 
 export interface PiiVaultItem {
@@ -182,6 +206,9 @@ export interface RoutingMemoryRow {
 
 export interface AppSettingsMap {
   auto_route_enabled: string;
+  auto_route_enabled_at?: string;
+  auto_route_min_confidence?: string;
+  auto_route_require_signature?: string;
   auto_advance_enabled: string;
   strict_onprem_scans: string;
   shortcuts_enabled: string;
@@ -195,6 +222,8 @@ export interface AppSettingsMap {
   scan_qr_nonce: string;
   memory_ver: string;
   last_reg_seq: string;
+  archive_after_days?: string;
+  db_initialized?: string;
 }
 
 export interface AiRoutingOutput {
@@ -208,6 +237,10 @@ export interface AiRoutingOutput {
   evidence_quotes_az: string[];
   subject_title_az: string;
   summary_az: string;
+  summary_who_az?: string;
+  summary_what_az?: string;
+  summary_when_az?: string;
+  summary_action_az?: string;
   derkenar_az: string;
   handwritten_signature_detected: boolean;
   transcribed_text: string;

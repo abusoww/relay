@@ -55,13 +55,14 @@ import json, sys, zipfile
 from xml.sax.saxutils import escape
 
 out_path = sys.argv[1]
-paragraphs = json.loads(sys.stdin.read())
+paragraphs = [str(p) for p in json.loads(sys.stdin.read()) if str(p).strip() != '']
 
 content_types = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>'''
 
 rels = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -70,14 +71,79 @@ rels = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </Relationships>'''
 
 doc_rels = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'''
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>'''
+
+styles_xml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+        <w:color w:val="111827"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:spacing w:after="160" w:line="276" w:lineRule="auto"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+</w:styles>'''
+
+# Reorder formal Azerbaijani petition structure: right-aligned addressee -> centered heading -> justified body -> footer
+heading = None
+addressees = []
+body = []
+footer = []
+
+for idx, p in enumerate(paragraphs):
+    s = p.strip()
+    if idx == 0 and len(s) <= 64 and s == s.upper():
+        heading = s
+    elif s.startswith(("Bakı Dövlət Universitetinin", "Tələbə ", "Filologiya ", "Tətbiqi ", "Hüquq ", "Tarix ", "BDU ")) and idx <= 2 and len(s) <= 180:
+        addressees.append(s)
+    elif s.startswith(("İmza:", "Tarix:", "Əlavə:")):
+        footer.append(s)
+    else:
+        body.append(s)
 
 p_nodes = []
-for idx, raw_para in enumerate(paragraphs):
-    for line in str(raw_para).split('\\n'):
-        is_title = (idx == 0 and len(line) <= 64 and line == line.upper())
-        rpr = '<w:rPr><w:b/><w:sz w:val="26"/></w:rPr>' if is_title else '<w:rPr><w:sz w:val="22"/></w:rPr>'
-        p_nodes.append(f'<w:p><w:r>{rpr}<w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>')
+for line in addressees:
+    p_nodes.append(
+        '<w:p><w:pPr><w:ind w:left="4100"/><w:jc w:val="left"/><w:spacing w:after="80" w:line="252" w:lineRule="auto"/></w:pPr>'
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr>'
+        f'<w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>'
+    )
+
+if heading:
+    p_nodes.append(
+        '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="340" w:after="240"/></w:pPr>'
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="28"/></w:rPr>'
+        f'<w:t xml:space="preserve">{escape(heading)}</w:t></w:r></w:p>'
+    )
+
+for para in body:
+    p_nodes.append(
+        '<w:p><w:pPr><w:jc w:val="both"/><w:ind w:firstLine="720"/><w:spacing w:after="180" w:line="276" w:lineRule="auto"/></w:pPr>'
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr>'
+        f'<w:t xml:space="preserve">{escape(para)}</w:t></w:r></w:p>'
+    )
+
+for fidx, fline in enumerate(footer):
+    before = "380" if fidx == 0 else "80"
+    p_nodes.append(
+        f'<w:p><w:pPr><w:spacing w:before="{before}" w:after="80"/></w:pPr>'
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr>'
+        f'<w:t xml:space="preserve">{escape(fline)}</w:t></w:r></w:p>'
+    )
 
 document_xml = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -92,6 +158,7 @@ with zipfile.ZipFile(out_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
     zf.writestr('[Content_Types].xml', content_types.encode('utf-8'))
     zf.writestr('_rels/.rels', rels.encode('utf-8'))
     zf.writestr('word/_rels/document.xml.rels', doc_rels.encode('utf-8'))
+    zf.writestr('word/styles.xml', styles_xml.encode('utf-8'))
     zf.writestr('word/document.xml', document_xml.encode('utf-8'))
 `;
 
@@ -576,6 +643,21 @@ Date: 15.12.2026`,
     'Tarix: 14.12.2026',
   ]);
 
+  // 2.7 Real anonymized BDU organizer Word (.docx) petition (memmedova_nermin_mezuniyyet.docx)
+  const realOrgDocx = path.join(ORG_DIR, '76-165-ƏRİZƏLƏR/ərizə-qnv-90/Məmmədova Nərmin Rəhim qızı.docx');
+  const outOrgDocx = path.join(SEED_DIR, 'memmedova_nermin_mezuniyyet.docx');
+  if (fs.existsSync(realOrgDocx)) {
+    fs.copyFileSync(realOrgDocx, outOrgDocx);
+  } else {
+    createRealDocx(outOrgDocx, [
+      'ƏRİZƏ',
+      'Bakı Dövlət Universitetinin rektoru Xanım Məleykə Abbaszadəyə',
+      'Coğrafiya fakültəsinin mütəxəssisi Məmmədova Nərmin Rəhim qızı tərəfindən',
+      'Yazıb sizdən xahiş edirəm ki, ailə vəziyyətimlə əlaqədar olaraq, 28-29 dekabr 2026-cı il tarixində ödənişsiz məzuniyyətə çıxmağıma icazə verəsiniz.',
+      'İmza: Məmmədova Nərmin',
+    ]);
+  }
+
   // =========================================================================
   // PART 3: 5 REAL RFC-822 .EML ASSETS (\r\n line endings, full MIME headers)
   // =========================================================================
@@ -704,6 +786,28 @@ E-poçt: redaksiya@aztv-xeber.az | Tarix: 19.12.2026`
   fs.writeFileSync(path.join(SEED_DIR, 'media_4189.eml'), mediaEml, 'utf8');
 
   // =========================================================================
+  // PART 3.6: HISTORICAL ARCHIVED SEED ASSETS (60+ days old)
+  // =========================================================================
+  await createSignedAzPdf(
+    path.join(SEED_DIR, 'tecrube_4012.pdf'),
+    'XİDMƏTİ MƏKTUB',
+    'Bakı Dövlət Universitetinin Karyera və məzunlarla iş Mərkəzinə.\n\n2026-cı il payız semestri üzrə Tətbiqi riyaziyyat və kibernetika fakültəsinin IV kurs tələbələrinin istehsalat təcrübəsi bazasına göndərilməsi barədə müqavilə layihəsi təsdiqlənərək icra edilmişdir.\n\nİmza: Tətbiqi riyaziyyat və kibernetika fakültəsinin dekanlığı (SİMA elektron imza)\nTarix: 10.10.2026',
+    'SIMA Test CA',
+    'BDU Demo PKI',
+    'sima-tecrube-4012'
+  );
+
+  createRealDocx(path.join(SEED_DIR, 'ebsco_4008.docx'), [
+    'XİDMƏTİ TƏQDİMAT',
+    '',
+    'Bakı Dövlət Universitetinin Elmi Kitabxanasına.',
+    '',
+    '2026-2027-ci tədris ili üçün EBSCO və Scopus elektron resurs bazalarına universitet şəbəkəsi üzərindən giriş lisenziyasının yenilənməsi barədə müraciət.',
+    '',
+    'Tarix: 04.10.2026',
+  ]);
+
+  // =========================================================================
   // PART 4: 3 REAL ANONYMIZED 300-DPI BDU SCAN JPEGS (ALL 3 ACTIVELY USED!)
   // =========================================================================
   const realScans = [
@@ -741,6 +845,7 @@ E-poçt: redaksiya@aztv-xeber.az | Tarix: 19.12.2026`
     ['erize_4109.pdf', 'SIMA Test CA'],
     ['optika_lab.pdf', 'SIMA Test CA'],
     ['transkript_4174.pdf', 'SIMA Test CA'],
+    ['tecrube_4012.pdf', 'SIMA Test CA'],
     ['tkta_4187.pdf', 'ASAN Test CA'],
     ['erasmus_4172.pdf', 'DocuSign EU Test CA'],
   ]) {

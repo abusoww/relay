@@ -1,24 +1,29 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
-  RotateCcw,
   Settings,
   Shield,
+  Sliders,
   X,
   Zap,
 } from 'lucide-react';
+import { useAppearanceSettings } from '@/lib/appearance';
 
-type SettingsTab = 'policy' | 'api';
+type SettingsTab = 'policy' | 'appearance' | 'api';
 
 interface SettingsApiResponse {
   settings: {
     auto_route_enabled: boolean;
+    auto_route_enabled_at: string;
+    auto_route_min_confidence: number;
+    auto_route_require_signature: boolean;
     auto_advance_enabled: boolean;
     strict_onprem_scans: boolean;
     shortcuts_enabled: boolean;
@@ -58,20 +63,23 @@ function ToggleSwitch({
   checked,
   onChange,
   ariaLabel,
+  testId,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   ariaLabel: string;
+  testId?: string;
 }) {
   return (
     <button
       type="button"
       role="switch"
+      data-testid={testId}
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
-        checked ? 'bg-[#2563EB]' : 'bg-[#D1D5DB]'
+        checked ? 'bg-[#235789]' : 'bg-[#CBD5E1]'
       }`}
     >
       <span
@@ -87,22 +95,24 @@ export function SettingsModal({
   open,
   onClose,
   onSaved,
-  onDemoReset,
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
-  onDemoReset: () => void;
+  onDemoReset?: () => void;
 }) {
+  const { appearance, updateAppearance } = useAppearanceSettings();
   const [activeTab, setActiveTab] = useState<SettingsTab>('policy');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [resetting, setResetting] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
 
   // Settings fields
   const [autoRouteEnabled, setAutoRouteEnabled] = useState(false);
+  const [autoRouteEnabledAt, setAutoRouteEnabledAt] = useState('');
+  const [autoRouteMinConfidence, setAutoRouteMinConfidence] = useState(85);
+  const [autoRouteRequireSignature, setAutoRouteRequireSignature] = useState(false);
   const [autoAdvanceEnabled, setAutoAdvanceEnabled] = useState(true);
   const [strictOnpremScans, setStrictOnpremScans] = useState(false);
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
@@ -126,7 +136,6 @@ export function SettingsModal({
   const [testChecks, setTestChecks] = useState<Record<string, ConnectionCheckItem>>({});
   const [onpremError, setOnpremError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -134,7 +143,6 @@ export function SettingsModal({
     let active = true;
     setOnpremError(null);
     setSaveError(null);
-    setDemoNotice(null);
     setTestChecks({});
 
     async function loadSettings() {
@@ -146,6 +154,9 @@ export function SettingsModal({
         if (!active) return;
 
         setAutoRouteEnabled(json.settings.auto_route_enabled);
+        setAutoRouteEnabledAt(json.settings.auto_route_enabled_at || '');
+        setAutoRouteMinConfidence(json.settings.auto_route_min_confidence || 85);
+        setAutoRouteRequireSignature(Boolean(json.settings.auto_route_require_signature));
         setAutoAdvanceEnabled(json.settings.auto_advance_enabled);
         setStrictOnpremScans(json.settings.strict_onprem_scans);
         setShortcutsEnabled(json.settings.shortcuts_enabled);
@@ -182,8 +193,6 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   const handleTestConnections = async () => {
     setTesting(true);
     try {
@@ -213,26 +222,6 @@ export function SettingsModal({
     }
   };
 
-  const handleDemoReset = async () => {
-    setResetting(true);
-    setDemoNotice(null);
-    setSaveError(null);
-    try {
-      const res = await fetch('/api/dev/reset-demo', { method: 'POST' });
-      const json = (await res.json()) as { ok: boolean; message_az?: string; error?: string };
-      if (!res.ok || !json.ok) {
-        setSaveError(json.error || 'Demo reset uğursuz oldu');
-        return;
-      }
-      setDemoNotice(json.message_az || 'Demo mühiti başlanğıc vəziyyətinə qaytarıldı');
-      onDemoReset();
-    } catch {
-      setSaveError('Demo reset zamanı xəta baş verdi.');
-    } finally {
-      setResetting(false);
-    }
-  };
-
   const handleSave = async () => {
     setSaving(true);
     setOnpremError(null);
@@ -240,6 +229,8 @@ export function SettingsModal({
     try {
       const payload: Record<string, unknown> = {
         auto_route_enabled: autoRouteEnabled,
+        auto_route_min_confidence: autoRouteMinConfidence,
+        auto_route_require_signature: autoRouteRequireSignature,
         auto_advance_enabled: autoAdvanceEnabled,
         strict_onprem_scans: strictOnpremScans,
         shortcuts_enabled: shortcutsEnabled,
@@ -285,31 +276,44 @@ export function SettingsModal({
   const googleCheck = testChecks.google;
   const cfCheck = testChecks.cloudflare;
   const offlineCheck = testChecks.offline;
+  const extraCheck = testChecks.onprem ?? testChecks.azdoc_sandbox;
 
   const googleOk = googleCheck ? googleCheck.ok : envStatus.google_configured;
   const cfOk = cfCheck ? cfCheck.ok : envStatus.cloudflare_configured;
   const offlineOk = offlineCheck ? offlineCheck.ok : envStatus.offline_ready;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/35 p-4 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-modal-title"
-        className="w-full max-w-[660px] max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="settings-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          data-modal-open="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/40 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-modal-title"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 6 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+            className="w-full max-w-[660px] max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl"
+          >
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3">
           <div className="flex items-center gap-2">
-            <Settings size={17} strokeWidth={1.75} className="text-[#374151] shrink-0" />
+            <Settings size={17} strokeWidth={1.75} className="text-[#235789] shrink-0" />
             <h2
               id="settings-modal-title"
-              className="text-[16px] font-semibold text-[#111827]"
+              className="text-[16px] font-semibold text-[#0F172A]"
             >
               Ayarlar
             </h2>
@@ -318,36 +322,51 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Bağla"
-            className="rounded-lg p-1 text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+            className="rounded-lg p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
           >
             <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* 2 Tabs */}
-        <div className="shrink-0 flex items-center gap-6 border-b border-[#E5E7EB] px-6">
+        {/* 3 Tabs: Siyasət | Görünüş | Bağlantılar & API */}
+        <div className="shrink-0 flex items-center gap-6 border-b border-[#CBD5E1] px-6">
           <button
             type="button"
+            data-testid="settings-tab-policy"
             onClick={() => setActiveTab('policy')}
             className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'policy'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#6B7280] hover:text-[#111827]'
+                ? 'border-[#235789] text-[#235789]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
-            <Shield size={14} strokeWidth={1.75} className="shrink-0" />
+            <Shield size={14} strokeWidth={1.8} className="shrink-0" />
             Siyasət
           </button>
           <button
             type="button"
+            data-testid="settings-tab-appearance"
+            onClick={() => setActiveTab('appearance')}
+            className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'appearance'
+                ? 'border-[#235789] text-[#235789]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            <Sliders size={14} strokeWidth={1.8} className="shrink-0" />
+            Görünüş
+          </button>
+          <button
+            type="button"
+            data-testid="settings-tab-api"
             onClick={() => setActiveTab('api')}
             className={`inline-flex items-center gap-1.5 border-b-2 pb-2.5 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'api'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#6B7280] hover:text-[#111827]'
+                ? 'border-[#235789] text-[#235789]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
-            <Zap size={14} strokeWidth={1.75} className="shrink-0" />
+            <Zap size={14} strokeWidth={1.8} className="shrink-0" />
             Bağlantılar &amp; API
           </button>
         </div>
@@ -360,7 +379,7 @@ export function SettingsModal({
             </div>
           ) : activeTab === 'policy' ? (
             <div className="space-y-5">
-              {/* Row 1: Auto-Route + Amber Warning */}
+              {/* Row 1: Auto-Route + Transparent Policy Card */}
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -368,26 +387,93 @@ export function SettingsModal({
                       Avtomatik yönləndirmə (Auto-Route)
                     </div>
                     <div className="mt-0.5 text-[12.5px] text-[#6B7280]">
-                      Təsdiqsiz birbaşa AzDOC-a göndərmə (default sönülüdür)
+                      Yalnız aktivləşdirildikdən sonra daxil olan yeni sənədləri birbaşa AzDOC-a göndərir (mövcud növbəyə toxunmur)
                     </div>
                   </div>
                   <ToggleSwitch
                     checked={autoRouteEnabled}
                     onChange={setAutoRouteEnabled}
                     ariaLabel="Avtomatik yönləndirmə"
+                    testId="settings-auto-route-toggle"
                   />
                 </div>
 
-                <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#92400E]">
-                  <AlertTriangle
-                    size={15}
-                    strokeWidth={1.75}
-                    className="mt-0.5 text-[#D97706] shrink-0"
-                  />
-                  <span>
-                    Tövsiyə edilmir (Default: Sönülü) — Hər sənəd kargüzar təsdiqindən keçməlidir. Açılsa belə Karantin, İmzasız, Məxfi şikayət və Tibbi sənədlər heç vaxt avtomatik göndərilmir.
-                  </span>
-                </div>
+                {autoRouteEnabled ? (
+                  <div
+                    data-testid="auto-route-policy-box"
+                    className="rounded-xl border border-[#C5D7EA] bg-[#F8FBFF] p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <div className="text-[12.5px] font-semibold text-[#0F172A]">
+                          Minimum AI əminlik həddi
+                        </div>
+                        <div className="text-[11.5px] text-[#64748B]">
+                          Bu həddən aşağı nəticəli sənədlər Gələnlərdə saxlanılır
+                        </div>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-[#CBD5E1] bg-[#E9EDF2] p-0.5 gap-0.5 shrink-0">
+                        {[80, 85, 90, 95].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            data-testid={`auto-route-conf-${pct}`}
+                            onClick={() => setAutoRouteMinConfidence(pct)}
+                            className={`h-7 px-2.5 rounded-md text-[12px] font-medium tabular-nums transition-colors ${
+                              autoRouteMinConfidence === pct
+                                ? 'bg-white text-[#163A5F] font-semibold shadow-sm'
+                                : 'text-[#475569] hover:text-[#0F172A]'
+                            }`}
+                          >
+                            ≥{pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-start justify-between gap-3 pt-2.5 border-t border-[#DCE7F3]">
+                      <div>
+                        <div className="text-[12.5px] font-semibold text-[#0F172A]">
+                          Yalnız imzalı sənədləri avto-yönləndir (M.6.4)
+                        </div>
+                        <div className="text-[11.5px] text-[#64748B]">
+                          Sönülü olduqda yüksək əminlikli DOCX/EML/PDF sorğuları da avtomatik göndərilir; açıq olduqda imzasız sənədlər Gələnlərdə qalır
+                        </div>
+                      </div>
+                      <ToggleSwitch
+                        checked={autoRouteRequireSignature}
+                        onChange={setAutoRouteRequireSignature}
+                        ariaLabel="Yalnız imzalı sənədləri avto-yönləndir"
+                        testId="settings-auto-route-require-sig-toggle"
+                      />
+                    </div>
+
+                    <div className="pt-2 border-t border-[#DCE7F3] text-[11.5px] text-[#475569] leading-relaxed space-y-1">
+                      <div className="flex items-center gap-1.5 text-[#163A5F] font-medium">
+                        <Zap size={12.5} strokeWidth={2} className="text-[#235789] shrink-0" />
+                        <span>
+                          {autoRouteEnabledAt
+                            ? `Aktivdir (${new Date(autoRouteEnabledAt).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })}-dən etibarən) · Yalnız yeni yüklənən sənədlər avto-yönləndirilir.`
+                            : 'Yadda saxladıqdan sonra gələn yeni sənədlər avtomatik Göndərilənlərə düşəcək (mövcud Gələnlərə toxunulmur).'}
+                        </span>
+                      </div>
+                      <div>
+                        Həmişə əl ilə yoxlanılanlar: <strong>Karantin/Saxtakarlıq</strong>, <strong>Məxfi şikayət (M.7.13)</strong>, <strong>Tibbi/Psixoloji (M.2.1.6)</strong> və <strong>Spam</strong>.
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#92400E]">
+                    <AlertTriangle
+                      size={15}
+                      strokeWidth={1.75}
+                      className="mt-0.5 text-[#D97706] shrink-0"
+                    />
+                    <span>
+                      Default olaraq sönülüdür — hər sənəd kargüzar təsdiqindən keçir. Açılsa belə yalnız aktivləşdirildikdən sonra gələn yeni sənədlərə tətbiq olunur; Karantin, Məxfi şikayət (M.7.13), Tibbi (M.2.1.6) və Spam heç vaxt avtomatik göndərilmir.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Row 2: Auto-Advance */}
@@ -441,6 +527,86 @@ export function SettingsModal({
                 />
               </div>
             </div>
+          ) : activeTab === 'appearance' ? (
+            <div data-testid="settings-appearance-panel" className="space-y-5">
+              {/* Row 1: Queue Density (Proton-style Comfortable / Compact) */}
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0F172A]">
+                    Siyahı sıxlığı
+                  </div>
+                  <div className="mt-0.5 text-[12.5px] text-[#64748B]">
+                    Kompakt rejimdə sol sənəd növbəsi 2 sətirli sıx düzülüşlə göstərilir
+                  </div>
+                </div>
+                <div className="inline-flex rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="density-comfortable-btn"
+                    onClick={() => updateAppearance({ density: 'comfortable' })}
+                    className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                      appearance.density === 'comfortable'
+                        ? 'bg-white text-[#0F172A] shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    Rahat
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="density-compact-btn"
+                    onClick={() => updateAppearance({ density: 'compact' })}
+                    className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                      appearance.density === 'compact'
+                        ? 'bg-white text-[#0F172A] shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    Kompakt
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Default Summary Collapsed */}
+              <div className="flex items-start justify-between gap-4 pt-3 border-t border-[#E2E8F0]">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0F172A]">
+                    Qısa xülasəni yığılmış başlat
+                  </div>
+                  <div className="mt-0.5 text-[12.5px] text-[#64748B]">
+                    Açıq olduqda mərkəz oxu sahəsində sənəd səhifəsinə daha çox yer ayrılır
+                  </div>
+                </div>
+                <ToggleSwitch
+                  testId="toggle-default-summary-collapsed"
+                  checked={appearance.defaultSummaryCollapsed}
+                  onChange={(next) => updateAppearance({ defaultSummaryCollapsed: next })}
+                  ariaLabel="Qısa xülasəni yığılmış başlat"
+                />
+              </div>
+
+              {/* Row 3: Reduced Motion */}
+              <div className="flex items-start justify-between gap-4 pt-3 border-t border-[#E2E8F0]">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0F172A]">
+                    Azaldılmış animasiya
+                  </div>
+                  <div className="mt-0.5 text-[12.5px] text-[#64748B]">
+                    Panel keçidləri və yay (spring) effektlərini sadələşdirir
+                  </div>
+                </div>
+                <ToggleSwitch
+                  testId="toggle-reduced-motion"
+                  checked={appearance.reducedMotion}
+                  onChange={(next) => updateAppearance({ reducedMotion: next })}
+                  ariaLabel="Azaldılmış animasiya"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-[12px] text-[#475569]">
+                Görünüş seçimləri dərhal tətbiq olunur və bu brauzerdə avtomatik yadda saxlanılır.
+              </div>
+            </div>
           ) : (
             <div className="space-y-4">
               {/* Status Strip */}
@@ -458,7 +624,7 @@ export function SettingsModal({
                     ) : (
                       <AlertCircle size={13} strokeWidth={1.75} className="shrink-0" />
                     )}
-                    Google AI ({envStatus.google_project_count || 2} Layihə)
+                    Google AI ({envStatus.google_project_count ?? 0} Layihə)
                     {googleCheck ? ` · ${googleCheck.latency_ms}ms` : ''}
                   </span>
 
@@ -485,10 +651,33 @@ export function SettingsModal({
                         : 'border-[#E5E7EB] bg-white text-[#6B7280]'
                     }`}
                   >
-                    <CheckCircle2 size={13} strokeWidth={1.75} className="shrink-0" />
+                    {offlineOk ? (
+                      <CheckCircle2 size={13} strokeWidth={1.75} className="shrink-0" />
+                    ) : (
+                      <AlertCircle size={13} strokeWidth={1.75} className="shrink-0" />
+                    )}
                     Lokal Oflayn
                     {offlineCheck ? ` · ${offlineCheck.latency_ms}ms` : ''}
                   </span>
+
+                  {extraCheck && (
+                    <span
+                      title={extraCheck.note}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap shrink-0 ${
+                        extraCheck.ok
+                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                          : 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
+                      }`}
+                    >
+                      {extraCheck.ok ? (
+                        <CheckCircle2 size={13} strokeWidth={1.75} className="shrink-0" />
+                      ) : (
+                        <AlertCircle size={13} strokeWidth={1.75} className="shrink-0" />
+                      )}
+                      {extraCheck.label_az}
+                      {` · ${extraCheck.latency_ms}ms`}
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -573,7 +762,7 @@ export function SettingsModal({
                       onClick={() => setAzdocMode('sandbox')}
                       className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         azdocMode === 'sandbox'
-                          ? 'bg-white text-[#111827] shadow-xs'
+                          ? 'bg-white text-[#111827] shadow-sm'
                           : 'text-[#6B7280] hover:text-[#111827]'
                       }`}
                     >
@@ -584,7 +773,7 @@ export function SettingsModal({
                       onClick={() => setAzdocMode('live')}
                       className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         azdocMode === 'live'
-                          ? 'bg-white text-[#111827] shadow-xs'
+                          ? 'bg-white text-[#111827] shadow-sm'
                           : 'text-[#6B7280] hover:text-[#111827]'
                       }`}
                     >
@@ -674,28 +863,15 @@ export function SettingsModal({
                 </div>
               </div>
 
-              {/* Bottom Demo Reset Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F3F4F6] pt-3">
-                <span className="text-[12px] text-[#6B7280]">
-                  Demo Mühiti · Test sənədlərini başlanğıc vəziyyətinə qaytar (keş qorunur)
-                </span>
-                <button
-                  type="button"
-                  onClick={handleDemoReset}
-                  disabled={resetting}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#374151] hover:bg-[#F9FAFB] disabled:opacity-60 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw size={13} strokeWidth={1.75} className="shrink-0" />
-                  {resetting ? 'Sıfırlanır...' : 'Demo Reset'}
-                </button>
-              </div>
-
-              {demoNotice && (
-                <div className="flex items-center gap-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-[12.5px] text-[#047857]">
-                  <CheckCircle2 size={14} strokeWidth={1.75} className="shrink-0" />
-                  <span>{demoNotice}</span>
+              {/* Database Protection Notice (Destructive Wipe/Reset removed from UI) */}
+              <div className="border-t border-[#E2E8F0] pt-3">
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[12px] text-emerald-800">
+                  <Shield size={14} strokeWidth={1.85} className="shrink-0 text-emerald-600" />
+                  <span>
+                    Baza qorunması aktivdir — kütləvi silmə və sıfırlama veb-interfeysdən birdəfəlik söndürülüb.
+                  </span>
                 </div>
-              )}
+              </div>
             </div>
           )}
         </div>
@@ -707,25 +883,28 @@ export function SettingsModal({
           </div>
         )}
 
-        {/* Footer (BOTH tabs) */}
-        <div className="shrink-0 flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] bg-[#F9FAFB]/70 px-6 py-3.5">
+        {/* Footer (ALL tabs) */}
+        <div className="shrink-0 flex items-center justify-end gap-2.5 border-t border-[#CBD5E1] bg-[#F8FAFC] px-6 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-[13px] font-medium text-[#374151] hover:bg-[#F9FAFB] whitespace-nowrap shrink-0"
+            className="rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-[13px] font-medium text-[#334155] hover:bg-[#F1F5F9] whitespace-nowrap shrink-0"
           >
             Ləğv et
           </button>
           <button
             type="button"
+            data-testid="settings-save-btn"
             onClick={handleSave}
             disabled={saving || loading}
-            className="rounded-lg bg-[#2563EB] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0"
+            className="rounded-lg bg-[#235789] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#1B456D] disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
           >
             {saving ? 'Saxlanılır...' : 'Yadda saxla'}
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

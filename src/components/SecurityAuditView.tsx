@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Download,
   EyeOff,
   FileWarning,
@@ -19,7 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import type { DocFolder, FraudFlag } from '@/lib/types';
-import { renderHighlightedDocumentText, shortHashMid } from './ui-helpers';
+import { Tooltip } from './Tooltip';
+import { shortHashMid } from './ui-helpers';
 
 export interface SecurityAuditViewProps {
   onOpenDoc: (docId: string, folder: DocFolder) => void;
@@ -62,7 +64,6 @@ interface SecurityAuditRow {
 
 interface SecurityOverviewResponse {
   fraud_cases: FraudCaseItem[];
-  last_ai_payload: Record<string, unknown> | null;
   metrics: {
     fraud_count: number;
     quarantined_count: number;
@@ -82,6 +83,8 @@ interface VerifyResponse {
   broken_row_id?: number;
   error?: string;
 }
+
+type AuditSortCol = 'created_at' | 'actor' | 'action' | 'original_filename' | 'route' | 'row_hash';
 
 function formatTimeHmsAz(iso: string): string {
   if (!iso) return '—';
@@ -110,6 +113,9 @@ function formatTimeHmsAz(iso: string): string {
 
 function formatRouteCell(row: SecurityAuditRow): string {
   if (row.ai_unit_name_az && row.final_unit_name_az) {
+    if (row.ai_unit_name_az === row.final_unit_name_az) {
+      return row.final_unit_name_az;
+    }
     return `${row.ai_unit_name_az} → ${row.final_unit_name_az}`;
   }
   if (row.final_unit_name_az) return row.final_unit_name_az;
@@ -167,12 +173,14 @@ export function SecurityAuditView({
   const [data, setData] = useState<SecurityOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showJson, setShowJson] = useState(false);
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<VerifyResponse | null>(null);
+  const [auditSortCol, setAuditSortCol] = useState<AuditSortCol>('created_at');
+  const [auditSortDir, setAuditSortDir] = useState<'asc' | 'desc'>('desc');
 
   useEffect(() => {
+    setVerifyNotice(null);
     const controller = new AbortController();
     let active = true;
 
@@ -239,6 +247,43 @@ export function SecurityAuditView({
     }
   };
 
+  const handleToggleAuditSort = (col: AuditSortCol) => {
+    if (auditSortCol === col) {
+      setAuditSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setAuditSortCol(col);
+      setAuditSortDir(col === 'created_at' ? 'desc' : 'asc');
+    }
+  };
+
+  const sortedAuditRows = useMemo(() => {
+    const list = [...(data?.audit_rows ?? [])];
+    const dir = auditSortDir === 'asc' ? 1 : -1;
+    list.sort((a, b) => {
+      if (auditSortCol === 'created_at') {
+        return (Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id) * dir;
+      }
+      if (auditSortCol === 'route') {
+        return formatRouteCell(a).localeCompare(formatRouteCell(b), 'az') * dir;
+      }
+      const av = String(a[auditSortCol] ?? '');
+      const bv = String(b[auditSortCol] ?? '');
+      return av.localeCompare(bv, 'az') * dir;
+    });
+    return list;
+  }, [data?.audit_rows, auditSortCol, auditSortDir]);
+
+  const renderSortIcon = (col: AuditSortCol) => {
+    if (auditSortCol !== col) {
+      return <ArrowUpDown size={12} strokeWidth={1.75} className="text-[#9CA3AF] shrink-0" />;
+    }
+    return auditSortDir === 'asc' ? (
+      <ArrowUp size={12} strokeWidth={2} className="text-[#2563EB] shrink-0" />
+    ) : (
+      <ArrowDown size={12} strokeWidth={2} className="text-[#2563EB] shrink-0" />
+    );
+  };
+
   const chainValid = verifyNotice
     ? verifyNotice.valid
     : (data?.chain_valid ?? true);
@@ -247,17 +292,10 @@ export function SecurityAuditView({
     : (data?.checked_rows ?? 0);
 
   const fraudCases = data?.fraud_cases ?? [];
-  const lastPayload = data?.last_ai_payload ?? null;
-  const maskedText =
-    typeof lastPayload?.masked_text === 'string'
-      ? lastPayload.masked_text
-      : '';
-  const piiCount =
-    typeof lastPayload?.pii_count === 'number' ? lastPayload.pii_count : 0;
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#F5F6F8]">
-      <div className="mx-auto max-w-[1440px] px-6 py-4 space-y-3.5">
+    <div className="h-full w-full overflow-y-auto bg-[#EEF0F4]">
+      <div className="mx-auto max-w-[1440px] px-6 py-5 space-y-5">
         {/* Header Bar */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -265,7 +303,7 @@ export function SecurityAuditView({
               Təhlükəsizlik və Saxtakarlıq Analizi
             </h1>
             <p className="mt-0.5 text-[13px] text-[#6B7280]">
-              Saxta sənədlərin kriminalistik aşkarlanması, şəxsi məlumatların lokal maskalanması və qorunan jurnal
+              Saxta sənədlərin kriminalistik aşkarlanması, məxfilik nəzarəti və HMAC-SHA256 qorunan audit jurnalı
             </p>
           </div>
 
@@ -294,7 +332,7 @@ export function SecurityAuditView({
               type="button"
               data-testid="open-audit-drawer-btn"
               onClick={() => setAuditDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] px-3 py-1.5 text-[12.5px] font-medium text-[#111827] shadow-xs whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] px-3 py-1.5 text-[12.5px] font-medium text-[#111827] shadow-sm whitespace-nowrap shrink-0 transition-colors"
             >
               <ScrollText
                 size={14}
@@ -317,8 +355,7 @@ export function SecurityAuditView({
 
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          {/* KPI 1 */}
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3.5">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <span className="text-[13px] font-medium text-[#374151]">
                 Aşkarlanan Saxtakarlıq &amp; Müdaxilə
@@ -327,7 +364,7 @@ export function SecurityAuditView({
                 <ShieldAlert size={15} strokeWidth={1.75} />
               </span>
             </div>
-            <div className="mt-1.5 text-[22px] font-bold tracking-tight text-[#111827] tabular-nums">
+            <div className="mt-2 text-[24px] font-bold tracking-tight text-[#111827] tabular-nums">
               {data?.metrics.fraud_count ?? 0}
             </div>
             <p className="mt-0.5 text-[12px] text-[#6B7280]">
@@ -335,8 +372,7 @@ export function SecurityAuditView({
             </p>
           </div>
 
-          {/* KPI 2 */}
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3.5">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <span className="text-[13px] font-medium text-[#374151]">
                 Yalnız Lokal İşlənənlər
@@ -345,16 +381,15 @@ export function SecurityAuditView({
                 <Lock size={15} strokeWidth={1.75} />
               </span>
             </div>
-            <div className="mt-1.5 text-[22px] font-bold tracking-tight text-[#111827] tabular-nums">
+            <div className="mt-2 text-[24px] font-bold tracking-tight text-[#111827] tabular-nums">
               {data?.metrics.m216_blocked ?? 0}
             </div>
             <p className="mt-0.5 text-[12px] text-[#6B7280]">
-              Tibbi/həssas — 0 bayt buluda çıxıb
+              Tibbi/həssas (M.2.1.6) — 0 bayt buluda çıxıb
             </p>
           </div>
 
-          {/* KPI 3 */}
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3.5">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <span className="text-[13px] font-medium text-[#374151]">
                 Məxfi Şikayət Qorunması
@@ -363,16 +398,15 @@ export function SecurityAuditView({
                 <EyeOff size={15} strokeWidth={1.75} />
               </span>
             </div>
-            <div className="mt-1.5 text-[22px] font-bold tracking-tight text-[#111827] tabular-nums">
+            <div className="mt-2 text-[24px] font-bold tracking-tight text-[#111827] tabular-nums">
               {data?.metrics.m713_locked ?? 0}
             </div>
             <p className="mt-0.5 text-[12px] text-[#6B7280]">
-              Şikayət edilən bölmə bloklanıb
+              Şikayət edilən bölmə bloklanıb (M.7.13)
             </p>
           </div>
 
-          {/* KPI 4 */}
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3.5">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <span className="text-[13px] font-medium text-[#374151]">
                 AI Dəqiqliyi
@@ -381,7 +415,7 @@ export function SecurityAuditView({
                 <CheckCircle2 size={15} strokeWidth={1.75} />
               </span>
             </div>
-            <div className="mt-1.5 text-[22px] font-bold tracking-tight text-[#111827] tabular-nums">
+            <div className="mt-2 text-[24px] font-bold tracking-tight text-[#111827] tabular-nums">
               {data?.metrics.agreement_pct ?? 100}%
             </div>
             <p className="mt-0.5 text-[12px] text-[#6B7280]">
@@ -395,7 +429,7 @@ export function SecurityAuditView({
           data-testid="fraud-showcase-section"
           className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] px-4 py-3">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <ShieldAlert
                 size={16}
@@ -415,13 +449,13 @@ export function SecurityAuditView({
           </div>
 
           {loading && !data ? (
-            <div className="p-4 text-[13px] text-[#6B7280]">Yüklənir...</div>
+            <div className="p-6 text-[13px] text-[#6B7280]">Yüklənir...</div>
           ) : fraudCases.length === 0 ? (
-            <div className="p-4 text-[13px] text-[#6B7280]">
+            <div className="p-8 text-center text-[13px] text-[#6B7280]">
               Hal-hazırda aşkarlanmış saxtakarlıq və ya müdaxilə hadisəsi yoxdur.
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3.5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 p-4">
               {fraudCases.map((c) => {
                 const severity =
                   c.primary_flag?.severity || c.fraud_risk_level || 'high';
@@ -431,10 +465,9 @@ export function SecurityAuditView({
                 return (
                   <article
                     key={c.id}
-                    className="flex flex-col justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white p-3 transition-colors hover:border-[#D1D5DB] hover:bg-[#FAFAFB]/70 min-w-0"
+                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#E5E7EB] bg-white p-3.5 transition-colors hover:border-[#D1D5DB] hover:bg-[#FAFAFB]/70 min-w-0"
                   >
                     <div className="space-y-1.5 min-w-0">
-                      {/* Top row */}
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <span
@@ -476,15 +509,10 @@ export function SecurityAuditView({
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[12px] font-medium text-[#2563EB] hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#1D4ED8] transition-colors whitespace-nowrap shrink-0"
                         >
                           Sənədi aç
-                          <ArrowRight
-                            size={13}
-                            strokeWidth={1.75}
-                            className="shrink-0"
-                          />
+                          <ArrowRight size={13} strokeWidth={1.75} className="shrink-0" />
                         </button>
                       </div>
 
-                      {/* Title + subline */}
                       <div className="min-w-0">
                         <h3 className="text-[13.5px] font-semibold leading-snug text-[#111827]">
                           {c.primary_flag?.title_az || c.subject_title}
@@ -497,7 +525,6 @@ export function SecurityAuditView({
                         </p>
                       </div>
 
-                      {/* Forensic description */}
                       {c.primary_flag?.detail_az && (
                         <p className="text-[12.5px] leading-snug text-[#374151]">
                           {c.primary_flag.detail_az}
@@ -505,7 +532,6 @@ export function SecurityAuditView({
                       )}
                     </div>
 
-                    {/* Monospace forensic evidence box */}
                     {c.primary_flag?.evidence_az && (
                       <div
                         className="rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] px-2.5 py-1.5 font-mono text-[11.5px] text-[#B91C1C] break-words line-clamp-2 leading-snug"
@@ -520,93 +546,39 @@ export function SecurityAuditView({
             </div>
           )}
         </section>
-
-        {/* Secondary Card: Zero-Leakage Privacy Proof */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] px-4 py-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <Lock
-                size={16}
-                strokeWidth={1.75}
-                className="text-[#374151] shrink-0"
-              />
-              <h2 className="text-[14px] font-semibold text-[#111827]">
-                AI-yə Göndərilən Maskalanmış Mətn (Sıfır Sızma Sübutu)
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowJson((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[12px] font-medium text-[#374151] hover:bg-[#F9FAFB] whitespace-nowrap shrink-0"
-            >
-              {showJson ? (
-                <ChevronDown size={13} strokeWidth={1.75} className="shrink-0" />
-              ) : (
-                <ChevronRight size={13} strokeWidth={1.75} className="shrink-0" />
-              )}
-              Texniki JSON
-            </button>
-          </div>
-
-          <div className="p-4">
-            {!lastPayload ? (
-              <p className="text-[13px] text-[#6B7280]">
-                Hələlik AI-yə göndərilmiş mətn qeydi yoxdur.
-              </p>
-            ) : showJson ? (
-              <pre className="max-h-[260px] overflow-x-auto rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3 font-mono text-[11.5px] leading-relaxed text-[#1F2937]">
-                {JSON.stringify(lastPayload, null, 2)}
-              </pre>
-            ) : (
-              <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5">
-                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]/80 pb-2.5">
-                  <div className="flex items-center gap-1.5 text-[12px] text-[#6B7280]">
-                    <span>Fayl adı:</span>
-                    <span className="font-mono font-semibold text-[#059669]">
-                      [LOKALDA SAXLANILIB]
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-medium text-[#047857] whitespace-nowrap shrink-0">
-                    {piiCount} sahə maskalanıb
-                  </span>
-                </div>
-                <div className="whitespace-pre-wrap text-[13px] leading-relaxed text-[#1F2937]">
-                  {renderHighlightedDocumentText(maskedText, [], true)}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
       </div>
 
       {/* Slide-Over Audit Log Drawer */}
       {auditDrawerOpen && (
         <div
+          data-modal-open="true"
           className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-[2px] flex justify-end"
-          onClick={() => setAuditDrawerOpen(false)}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setAuditDrawerOpen(false);
+          }}
         >
           <aside
             data-testid="audit-drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Əməliyyat Tarixçəsi"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[780px] h-full bg-white border-l border-[#E5E7EB] shadow-2xl flex flex-col relay-drawer-in"
+            className="w-full max-w-[820px] h-full bg-white border-l border-[#E5E7EB] shadow-2xl flex flex-col relay-drawer-in"
           >
-            {/* Drawer Header */}
             <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] px-5 py-3.5 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <ScrollText
-                  size={16}
-                  strokeWidth={1.75}
-                  className="text-[#374151] shrink-0"
-                />
+                <ScrollText size={16} strokeWidth={1.75} className="text-[#374151] shrink-0" />
                 <h2 className="text-[14.5px] font-semibold text-[#111827] truncate">
                   Əməliyyat Tarixçəsi (HMAC-SHA256 Qorunan Jurnal)
                 </h2>
-                <span
-                  className="inline-flex items-center text-[#9CA3AF] shrink-0"
-                  title="HMAC-SHA256 zəncirli dəyişdirilməz audit jurnalı — SQLite append-only triggerlə qorunur"
+                <Tooltip
+                  content="HMAC-SHA256 zəncirli dəyişdirilməz audit jurnalı — SQLite append-only triggerlə qorunur"
+                  side="bottom"
                 >
-                  <Info size={14} strokeWidth={1.75} />
-                </span>
+                  <span className="inline-flex items-center text-[#9CA3AF] hover:text-[#475569] shrink-0 cursor-help">
+                    <Info size={14} strokeWidth={1.75} />
+                  </span>
+                </Tooltip>
               </div>
               <button
                 type="button"
@@ -618,16 +590,21 @@ export function SecurityAuditView({
               </button>
             </div>
 
-            {/* Drawer Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-2.5 shrink-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[12px] font-medium text-[#047857] whitespace-nowrap shrink-0">
-                  <CheckCircle2
-                    size={13}
-                    strokeWidth={1.75}
-                    className="shrink-0"
-                  />
-                  {checkedRows} qeyd qorunur
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium whitespace-nowrap shrink-0 ${
+                    chainValid
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                      : 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
+                  }`}
+                >
+                  {chainValid ? (
+                    <CheckCircle2 size={13} strokeWidth={1.75} className="shrink-0" />
+                  ) : (
+                    <ShieldAlert size={13} strokeWidth={1.75} className="shrink-0" />
+                  )}
+                  {chainValid ? `${checkedRows} qeyd qorunur` : 'Zəncir pozuntusu aşkarlandı'}
                 </span>
 
                 {verifyNotice && (
@@ -646,83 +623,79 @@ export function SecurityAuditView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleVerifyChain}
-                  disabled={verifying}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#374151] hover:bg-[#F9FAFB] disabled:opacity-60 whitespace-nowrap shrink-0"
+                <Tooltip
+                  content="Bütün jurnal qeydlərinin kriptoqrafik HMAC-SHA256 zəncirini başdan sona yenidən yoxlayır"
+                  side="bottom"
                 >
-                  <ShieldCheck
-                    size={14}
-                    strokeWidth={1.75}
-                    className="shrink-0"
-                  />
-                  {verifying ? 'Yoxlanılır...' : 'Bütövlüyü yoxla'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleVerifyChain}
+                    disabled={verifying}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5DAE2] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#374151] hover:bg-[#F9FAFB] disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck size={14} strokeWidth={1.75} className="shrink-0" />
+                    {verifying ? 'Yoxlanılır...' : 'Bütövlüyü yoxla'}
+                  </button>
+                </Tooltip>
 
-                <a
-                  href="/api/audit/export"
-                  download
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#374151] hover:bg-[#F9FAFB] whitespace-nowrap shrink-0"
-                >
-                  <Download size={14} strokeWidth={1.75} className="shrink-0" />
-                  CSV ixrac
-                </a>
+                <Tooltip content="Audit jurnalını CSV cədvəli kimi kompüterə yüklə" side="bottom">
+                  <a
+                    href="/api/audit/export"
+                    download
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5DAE2] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#374151] hover:bg-[#F9FAFB] whitespace-nowrap shrink-0"
+                  >
+                    <Download size={14} strokeWidth={1.75} className="shrink-0" />
+                    CSV ixrac
+                  </a>
+                </Tooltip>
               </div>
             </div>
 
-            {/* Scrollable 6-Column Immutable Audit Table */}
             <div className="flex-1 overflow-y-auto overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead className="sticky top-0 z-10 bg-[#F9FAFB]">
                   <tr className="border-b border-[#E5E7EB] text-[12px] font-medium text-[#6B7280]">
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      Vaxt
-                    </th>
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      İcraçı
-                    </th>
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      Əməliyyat
-                    </th>
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      Sənəd
-                    </th>
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      AI → Təsdiq bölməsi
-                    </th>
-                    <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                      Təsdiq kodu
-                    </th>
+                    {(
+                      [
+                        ['created_at', 'Vaxt'],
+                        ['actor', 'İcraçı'],
+                        ['action', 'Əməliyyat'],
+                        ['original_filename', 'Sənəd'],
+                        ['route', 'AI → Təsdiq bölməsi'],
+                        ['row_hash', 'Təsdiq kodu'],
+                      ] as Array<[AuditSortCol, string]>
+                    ).map(([col, label]) => (
+                      <th key={col} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAuditSort(col)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#111827] transition-colors select-none"
+                        >
+                          <span>{label}</span>
+                          {renderSortIcon(col)}
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3F4F6] text-[12.5px]">
                   {loading && !data ? (
                     <tr>
-                      <td
-                        colSpan={6}
-                        className="px-4 py-8 text-center text-[#6B7280]"
-                      >
+                      <td colSpan={6} className="px-4 py-8 text-center text-[#6B7280]">
                         Yüklənir...
                       </td>
                     </tr>
-                  ) : (data?.audit_rows.length ?? 0) === 0 ? (
+                  ) : sortedAuditRows.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={6}
-                        className="px-4 py-8 text-center text-[#6B7280]"
-                      >
+                      <td colSpan={6} className="px-4 py-8 text-center text-[#6B7280]">
                         Audit qeydi yoxdur
                       </td>
                     </tr>
                   ) : (
-                    data?.audit_rows.map((row) => {
+                    sortedAuditRows.map((row) => {
                       const actionStyle = getAuditActionStyle(row.action);
                       return (
-                        <tr
-                          key={row.id}
-                          className="hover:bg-[#FAFAFB] transition-colors"
-                        >
+                        <tr key={row.id} className="hover:bg-[#FAFAFB] transition-colors">
                           <td className="px-4 py-2.5 font-mono text-[12px] text-[#6B7280] tabular-nums whitespace-nowrap">
                             {formatTimeHmsAz(row.created_at)}
                           </td>

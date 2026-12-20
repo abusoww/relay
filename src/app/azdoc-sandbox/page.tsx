@@ -9,16 +9,19 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ExternalLink,
+  Eye,
   FileText,
-  Image as ImageIcon,
   Inbox,
+  Layers,
   Loader2,
+  RefreshCw,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
+import { OriginalDocumentViewer } from '@/components/OriginalDocumentViewer';
 import { formatShortDateAz, formatShortTimeAz, shortSha256 } from '@/components/ui-helpers';
-import type { DepartmentRecord } from '@/lib/types';
+import type { AttachmentFileMeta, DepartmentRecord } from '@/lib/types';
 
 interface CoExecutorItem {
   id: string;
@@ -54,6 +57,8 @@ interface AzdocInboxItem {
   sla_tier: string;
   confidential: number;
   m713_conflict_lock: number;
+  attachments?: string[];
+  attachment_files?: AttachmentFileMeta[];
 }
 
 interface UnitCounts {
@@ -71,21 +76,30 @@ interface AzdocInboxResponse {
   error?: string;
 }
 
+const STORAGE_KEY = 'relay_azdoc_sandbox_state_v1';
+
+function normalizeAzClient(input: string): string {
+  return input
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'ı')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\u0307/g, '')
+    .trim();
+}
+
 function formatQueueTimestamp(iso: string): string {
   if (!iso) return '';
-  const dayIso = iso.slice(0, 10);
-  const now = new Date();
-  const todayIso = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
-  if (dayIso === todayIso) {
-    return formatShortTimeAz(iso);
-  }
-  if (dayIso === yesterday) {
-    return 'Dünən';
-  }
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return iso.slice(0, 10);
+  const bakuOffset = 4 * 3600_000;
+  const dayIso = new Date(ts + bakuOffset).toISOString().slice(0, 10);
+  const todayIso = new Date(Date.now() + bakuOffset).toISOString().slice(0, 10);
+  const yesterdayIso = new Date(Date.now() + bakuOffset - 86_400_000).toISOString().slice(0, 10);
+  if (dayIso === todayIso) return formatShortTimeAz(iso);
+  if (dayIso === yesterdayIso) return 'Dünən';
   const m = dayIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (m) return `${m[3]}.${m[2]}`;
-  return formatShortTimeAz(iso);
+  return m ? `${m[3]}.${m[2]}` : formatShortTimeAz(iso);
 }
 
 function formatShortLawArticle(article: string): string {
@@ -97,11 +111,8 @@ function getUnitBadgeMeta(unit: DepartmentRecord | undefined): {
   initials: string;
   shortLabel: string;
 } {
-  if (!unit) {
-    return { initials: 'FD', shortLabel: 'Fizika Dekanlığı' };
-  }
-  if (unit.id === 'fac-fizika') {
-    return { initials: 'FD', shortLabel: 'Fizika Dekanlığı' };
+  if (!unit || unit.id === 'all') {
+    return { initials: 'BDU', shortLabel: 'Bütün bölmələr' };
   }
   if (unit.type === 'faculty') {
     const clean = unit.name_az.replace(/\s+fakültəsi$/i, '').trim();
@@ -132,18 +143,10 @@ function getIntegrityLabel(item: AzdocInboxItem): string {
       ? 'Orijinal PDF toxunulmazdır'
       : 'Orijinal sənəd toxunulmazdır';
 
-  if (item.signature_status === 'sima_valid') {
-    return `SİMA imzalı · ${formatLabel}`;
-  }
-  if (item.signature_status === 'asan_valid') {
-    return `ASAN imzalı · ${formatLabel}`;
-  }
-  if (item.signature_status === 'digital_valid') {
-    return `Rəqəmsal imzalı · ${formatLabel}`;
-  }
-  if (item.signature_status === 'handwritten_detected') {
-    return `Əlyazma imza · ${formatLabel}`;
-  }
+  if (item.signature_status === 'sima_valid') return `SİMA imzalı · ${formatLabel}`;
+  if (item.signature_status === 'asan_valid') return `ASAN imzalı · ${formatLabel}`;
+  if (item.signature_status === 'digital_valid') return `Rəqəmsal imzalı · ${formatLabel}`;
+  if (item.signature_status === 'handwritten_detected') return `Əlyazma imza · ${formatLabel}`;
   return formatLabel;
 }
 
@@ -165,27 +168,6 @@ function renderA4DocumentBody(text: string): React.ReactNode {
   if (!normalized) {
     return <p className="text-[14px] text-[#6B7280] italic">Sənəd mətni mövcud deyil.</p>;
   }
-  const paragraphs = normalized.split(/\n{2,}/);
-  const first = paragraphs[0]?.trim() || '';
-  const isCenteredTitle =
-    paragraphs.length > 1 &&
-    first.length <= 24 &&
-    first === first.toUpperCase() &&
-    !first.includes('.');
-
-  if (isCenteredTitle) {
-    return (
-      <div className="space-y-5 text-[#111827]">
-        <h2 className="text-center text-[15px] font-bold tracking-[0.28em] text-[#111827] pb-2">
-          {first}
-        </h2>
-        <div className="space-y-4 text-[14px] leading-[1.7] text-[#1F2937] whitespace-pre-wrap">
-          {paragraphs.slice(1).join('\n\n')}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="text-[14px] leading-[1.7] text-[#1F2937] whitespace-pre-wrap">
       {normalized}
@@ -193,27 +175,72 @@ function renderA4DocumentBody(text: string): React.ReactNode {
   );
 }
 
+function readInitialState(searchParams: ReturnType<typeof useSearchParams>): {
+  unitId: string;
+  tab: 'inbox' | 'completed';
+  docId: string;
+  query: string;
+} {
+  const urlUnit = (searchParams.get('unit_id') || '').trim();
+  const urlTab = searchParams.get('tab') === 'completed' ? 'completed' : searchParams.get('tab') === 'inbox' ? 'inbox' : '';
+  const urlDoc = (searchParams.get('doc_id') || '').trim();
+  const urlQ = (searchParams.get('q') || '').trim();
+
+  if (urlUnit || urlTab || urlDoc || urlQ) {
+    return {
+      unitId: urlUnit || 'all',
+      tab: (urlTab as 'inbox' | 'completed') || 'inbox',
+      docId: urlDoc,
+      query: urlQ,
+    };
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          unitId?: string;
+          tab?: 'inbox' | 'completed';
+          docId?: string;
+          query?: string;
+        };
+        return {
+          unitId: parsed.unitId || 'all',
+          tab: parsed.tab === 'completed' ? 'completed' : 'inbox',
+          docId: parsed.docId || '',
+          query: parsed.query || '',
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  return { unitId: 'all', tab: 'inbox', docId: '', query: '' };
+}
+
 function AzdocSandboxContent() {
   const searchParams = useSearchParams();
-  const initialUnitId = (searchParams.get('unit_id') || 'fac-fizika').trim();
-  const deepDocId = (searchParams.get('doc_id') || '').trim();
+  const init = useMemo(() => readInitialState(searchParams), [searchParams]);
 
-  const [unitId, setUnitId] = useState<string>(initialUnitId);
-  const [tab, setTab] = useState<'inbox' | 'completed'>('inbox');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
+  const [unitId, setUnitId] = useState<string>(init.unitId);
+  const [tab, setTab] = useState<'inbox' | 'completed'>(init.tab);
+  const [targetDocId, setTargetDocId] = useState<string>(init.docId);
+  const [searchQuery, setSearchQuery] = useState<string>(init.query);
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(init.query);
 
   const [data, setData] = useState<AzdocInboxResponse | null>(null);
-  const [loadedTab, setLoadedTab] = useState<'inbox' | 'completed'>('inbox');
+  const [loadedTab, setLoadedTab] = useState<'inbox' | 'completed'>(init.tab);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [docViewMode, setDocViewMode] = useState<'text' | 'page'>('text');
-  const [pageImgErrorDocId, setPageImgErrorDocId] = useState<string | null>(null);
+  const [docViewMode, setDocViewMode] = useState<'original' | 'text'>('original');
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [switchingContext, setSwitchingContext] = useState<boolean>(false);
   const [updatingStatus, setUpdatingStatus] = useState<'in_progress' | 'completed' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
 
-  // Searchable unit switcher dropdown state
   const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
   const [unitFilter, setUnitFilter] = useState<string>('');
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -221,23 +248,40 @@ function AzdocSandboxContent() {
   const reqSeqRef = useRef<number>(0);
   const abortRef = useRef<AbortController | null>(null);
 
+  const syncUrlAndStorage = useCallback(
+    (next: { unitId: string; tab: 'inbox' | 'completed'; docId?: string; query?: string }) => {
+      if (typeof window === 'undefined') return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('unit_id', next.unitId);
+      url.searchParams.set('tab', next.tab);
+      if (next.docId) url.searchParams.set('doc_id', next.docId);
+      else url.searchParams.delete('doc_id');
+      if (next.query) url.searchParams.set('q', next.query);
+      else url.searchParams.delete('q');
+      window.history.replaceState(null, '', url.pathname + url.search);
+
+      try {
+        window.sessionStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            unitId: next.unitId,
+            tab: next.tab,
+            docId: next.docId || '',
+            query: next.query || '',
+          })
+        );
+      } catch {
+        // ignore storage quota
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
   }, []);
-
-  // Sync URL query updates if navigated via Link
-  useEffect(() => {
-    const paramUnit = searchParams.get('unit_id');
-    if (paramUnit && paramUnit.trim() !== unitId && !deepDocId) {
-      setUnitId(paramUnit.trim());
-    }
-    if (deepDocId) {
-      deepLinkHandledRef.current = false;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -246,33 +290,57 @@ function AzdocSandboxContent() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Close unit dropdown on outside click
+  // Persist URL & sessionStorage whenever unit/tab/query changes
+  useEffect(() => {
+    syncUrlAndStorage({
+      unitId,
+      tab,
+      docId: targetDocId,
+      query: debouncedQuery,
+    });
+  }, [unitId, tab, targetDocId, debouncedQuery, syncUrlAndStorage]);
+
+  useEffect(() => {
+    if (!statusToast) return;
+    const t = window.setTimeout(() => setStatusToast(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [statusToast]);
+
+  // Close unit dropdown on outside click or Escape
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
       }
     }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape') setDropdownOpen(false);
+    }
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
   }, []);
 
   const loadInbox = useCallback(
     async (opts?: {
+      silent?: boolean;
       targetUnitId?: string;
       targetTab?: 'inbox' | 'completed';
       withDeepLink?: boolean;
     }) => {
       const activeUnit = opts?.targetUnitId ?? unitId;
       const activeTab = opts?.targetTab ?? tab;
-      const useDocId = opts?.withDeepLink && !deepLinkHandledRef.current ? deepDocId : '';
+      const useDocId = opts?.withDeepLink && !deepLinkHandledRef.current ? targetDocId : '';
 
       const seq = ++reqSeqRef.current;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setLoading(true);
+      if (!opts?.silent) setLoading(true);
       setErrorMsg(null);
       try {
         const params = new URLSearchParams();
@@ -291,7 +359,7 @@ function AzdocSandboxContent() {
           throw new Error(json.error || 'AzDOC qutusu yüklənmədi');
         }
 
-        // If deep-linked doc_id is already completed, automatically switch to completed tab once
+        // If deep-linked doc_id is already completed, fetch completed tab once cleanly
         if (useDocId && !json.items.some((it) => it.doc_id === useDocId) && activeTab === 'inbox') {
           const compParams = new URLSearchParams();
           compParams.set('unit_id', json.unit?.id || activeUnit);
@@ -308,11 +376,12 @@ function AzdocSandboxContent() {
             const foundComp = compJson.items.find((it) => it.doc_id === useDocId);
             if (foundComp) {
               deepLinkHandledRef.current = true;
-              setTab('completed');
-              setLoadedTab('completed');
-              setUnitId(compJson.unit.id);
               setData(compJson);
+              setLoadedTab('completed');
+              setTab('completed');
+              setUnitId(compJson.unit.id);
               setSelectedId(foundComp.id);
+              setTargetDocId(foundComp.doc_id);
               setSwitchingContext(false);
               setLoading(false);
               return;
@@ -322,7 +391,9 @@ function AzdocSandboxContent() {
 
         if (useDocId && json.unit?.id) {
           deepLinkHandledRef.current = true;
-          setUnitId(json.unit.id);
+          if (json.unit.id !== activeUnit) {
+            setUnitId(json.unit.id);
+          }
         }
 
         setData(json);
@@ -330,9 +401,10 @@ function AzdocSandboxContent() {
         setSwitchingContext(false);
 
         setSelectedId((prev) => {
-          if (useDocId) {
-            const deepMatch = json.items.find((it) => it.doc_id === useDocId);
-            if (deepMatch) return deepMatch.id;
+          const wantedDoc = useDocId || targetDocId;
+          if (wantedDoc) {
+            const match = json.items.find((it) => it.doc_id === wantedDoc);
+            if (match) return match.id;
           }
           if (prev !== null && json.items.some((it) => it.id === prev)) {
             return prev;
@@ -348,23 +420,32 @@ function AzdocSandboxContent() {
       } finally {
         if (seq === reqSeqRef.current) {
           setLoading(false);
+          setRefreshing(false);
           setSwitchingContext(false);
         }
       }
     },
-    [unitId, tab, debouncedQuery, deepDocId]
+    [unitId, tab, debouncedQuery, targetDocId]
   );
 
   useEffect(() => {
-    loadInbox({ withDeepLink: Boolean(deepDocId) && !deepLinkHandledRef.current });
-  }, [loadInbox, deepDocId]);
+    loadInbox({ withDeepLink: Boolean(targetDocId) && !deepLinkHandledRef.current });
+  }, [unitId, tab, debouncedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Silent 3.5s background polling so newly approved Relay docs appear LIVE in AzDOC Sandbox!
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !updatingStatus && !loading) {
+        void loadInbox({ silent: true });
+      }
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [loadInbox, updatingStatus, loading]);
 
   const isContextTransitioning =
     switchingContext ||
-    (loading &&
-      (!data ||
-        loadedTab !== tab ||
-        (data.unit?.id !== unitId && !(Boolean(deepDocId) && !deepLinkHandledRef.current))));
+    (loading && !data) ||
+    (loading && loadedTab !== tab);
 
   const items = useMemo(
     () => (isContextTransitioning ? [] : data?.items ?? []),
@@ -378,20 +459,13 @@ function AzdocSandboxContent() {
     [items, selectedId, isContextTransitioning]
   );
 
-  useEffect(() => {
-    setDocViewMode('text');
-    setPageImgErrorDocId(null);
-  }, [selected?.id]);
-
   const departments = useMemo(() => data?.departments ?? [], [data?.departments]);
   const unitCounts = useMemo(() => data?.unit_counts ?? {}, [data?.unit_counts]);
 
   const { activeUnitCount, emptyUnitCount } = useMemo(() => {
     let active = 0;
     for (const dept of departments) {
-      if ((unitCounts[dept.id]?.total ?? 0) > 0) {
-        active += 1;
-      }
+      if ((unitCounts[dept.id]?.total ?? 0) > 0) active += 1;
     }
     return {
       activeUnitCount: active,
@@ -400,10 +474,11 @@ function AzdocSandboxContent() {
   }, [departments, unitCounts]);
 
   const filteredDepartments = useMemo(() => {
-    const q = unitFilter.trim().toLowerCase();
+    const q = normalizeAzClient(unitFilter);
     const base = q
       ? departments.filter(
-          (d) => d.name_az.toLowerCase().includes(q) || d.id.toLowerCase().includes(q)
+          (d) =>
+            normalizeAzClient(d.name_az).includes(q) || normalizeAzClient(d.id).includes(q)
         )
       : [...departments];
     return base.sort((a, b) => {
@@ -424,6 +499,7 @@ function AzdocSandboxContent() {
     if (newUnitId === unitId) return;
     setSwitchingContext(true);
     setUnitId(newUnitId);
+    setTargetDocId('');
     setSelectedId(null);
   };
 
@@ -431,24 +507,45 @@ function AzdocSandboxContent() {
     if (nextTab === tab) return;
     setSwitchingContext(true);
     setTab(nextTab);
+    setTargetDocId('');
     setSelectedId(null);
+  };
+
+  const handleSelectItem = (item: AzdocInboxItem) => {
+    setSelectedId(item.id);
+    setTargetDocId(item.doc_id);
+  };
+
+  const handleManualRefresh = () => {
+    setRefreshing(true);
+    void loadInbox({ silent: true });
   };
 
   const handleUpdateStatus = async (nextStatus: 'in_progress' | 'completed') => {
     if (!selected || updatingStatus) return;
+    const currentReg = selected.reg_number;
     setUpdatingStatus(nextStatus);
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/azdoc/inbox/${selected.id}/status`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          acting_unit_id: unitId === 'all' ? selected.unit_id : unitId,
+        }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'Status yenilənmədi');
       }
-      await loadInbox();
+      if (nextStatus === 'completed') {
+        setTargetDocId('');
+        setStatusToast(`№ ${currentReg} cavablandırıldı — Tamamlananlar bölməsinə köçürüldü`);
+      } else {
+        setStatusToast(`№ ${currentReg} icraya götürüldü`);
+      }
+      await loadInbox({ silent: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Status yenilənmədi');
     } finally {
@@ -457,9 +554,20 @@ function AzdocSandboxContent() {
   };
 
   const activeUnit =
-    departments.find((d) => d.id === unitId) ?? data?.unit;
+    unitId === 'all'
+      ? {
+          id: 'all',
+          type: 'admin_unit' as const,
+          name_az: 'Bütün BDU bölmələri',
+          name_en: 'All BDU Departments',
+          existing_system: 'AzDOC Pro',
+          scope_json: '[]',
+        }
+      : departments.find((d) => d.id === unitId) ?? data?.unit;
+
   const activeCounts =
     unitCounts[unitId] ?? data?.active_counts ?? { inbox: 0, completed: 0, total: 0 };
+  const allCounts = unitCounts.all ?? { inbox: 0, completed: 0, total: 0 };
   const badgeMeta = getUnitBadgeMeta(activeUnit);
 
   return (
@@ -469,14 +577,14 @@ function AzdocSandboxContent() {
         <div className="flex items-center gap-3 shrink-0">
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-[16px] font-bold tracking-tight text-white whitespace-nowrap">
-              AZDOC
+              AzDOC
             </span>
             <span className="bg-[#72B7EB]/15 text-[#72B7EB] border border-[#72B7EB]/30 text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
               PRO
             </span>
           </div>
 
-          {/* Top-Bar 36-Unit BDU Department Inbox Selector */}
+          {/* 36-Unit + All Units Selector */}
           <div
             ref={dropdownRef}
             data-testid="azdoc-topbar-unit-selector"
@@ -488,11 +596,15 @@ function AzdocSandboxContent() {
               className="h-[36px] min-w-[235px] max-w-[300px] bg-[#1B1D23] hover:bg-[#22252E] border border-[#72B7EB]/40 rounded-lg px-3 text-left text-[12.5px] font-medium text-white flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               <span className="flex items-center gap-2 min-w-0">
-                <Building2 size={14} strokeWidth={1.75} className="text-[#72B7EB] shrink-0" />
-                <span className="truncate">{activeUnit?.name_az || 'Fizika fakültəsi'}</span>
+                {unitId === 'all' ? (
+                  <Layers size={14} strokeWidth={1.75} className="text-[#72B7EB] shrink-0" />
+                ) : (
+                  <Building2 size={14} strokeWidth={1.75} className="text-[#72B7EB] shrink-0" />
+                )}
+                <span className="truncate">{activeUnit?.name_az || 'Yüklənir...'}</span>
               </span>
               <span className="flex items-center gap-1.5 shrink-0">
-                <span className="bg-[#72B7EB]/20 text-[#72B7EB] text-[11px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                <span className="bg-[#72B7EB]/20 text-[#72B7EB] text-[11px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 tabular-nums">
                   {activeCounts.inbox}
                 </span>
                 <ChevronDown
@@ -509,7 +621,7 @@ function AzdocSandboxContent() {
               <div className="absolute left-0 mt-1.5 w-[340px] bg-[#1B1D23] border border-[#262933] rounded-xl shadow-2xl z-50 overflow-hidden relay-modal-in">
                 <div className="p-2.5 border-b border-[#262933] space-y-2">
                   <p className="text-[11px] font-semibold text-[#9CA3AF] px-0.5">
-                    BDU Bölmə Qutuları (36 bölmə)
+                    BDU Bölmə Qutuları ({departments.length} bölmə)
                   </p>
                   <div className="relative flex items-center">
                     <Search
@@ -523,11 +635,43 @@ function AzdocSandboxContent() {
                       onChange={(e) => setUnitFilter(e.target.value)}
                       placeholder="Bölmə axtar..."
                       autoFocus
-                      className="w-full bg-[#141519] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-lg pl-7 pr-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#6B7280]"
+                      className="w-full bg-[#141519] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-lg pl-7 pr-7 py-1.5 text-[11.5px] text-white placeholder:text-[#6B7280]"
                     />
+                    {unitFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setUnitFilter('')}
+                        aria-label="Təmizlə"
+                        className="absolute right-2 text-[#6B7280] hover:text-white"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div className="max-h-[296px] overflow-y-auto p-1 space-y-0.5">
+
+                <div className="max-h-[320px] overflow-y-auto p-1 space-y-0.5">
+                  {unitFilter.trim() === '' && (
+                    <button
+                      type="button"
+                      data-testid="azdoc-unit-option-all"
+                      onClick={() => handleSelectUnit('all')}
+                      className={`w-full px-2.5 py-2 rounded-lg text-left text-[12px] flex items-center justify-between gap-2 transition-colors mb-1 border-b border-[#262933]/60 ${
+                        unitId === 'all'
+                          ? 'bg-[#72B7EB]/15 text-[#72B7EB] font-semibold'
+                          : 'text-white hover:bg-[#262933]/70 font-medium'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Layers size={13} className="shrink-0 text-[#72B7EB]" />
+                        <span className="truncate">Bütün BDU bölmələri</span>
+                      </span>
+                      <span className="text-[10.5px] px-1.5 py-0.5 rounded-full bg-[#72B7EB]/20 text-[#72B7EB] font-semibold tabular-nums">
+                        {allCounts.inbox}
+                      </span>
+                    </button>
+                  )}
+
                   {filteredDepartments.length === 0 ? (
                     <div className="px-2.5 py-3 text-[11.5px] text-[#6B7280] text-center">
                       Bölmə tapılmadı
@@ -540,6 +684,7 @@ function AzdocSandboxContent() {
                         <button
                           key={dept.id}
                           type="button"
+                          data-testid={`azdoc-unit-option-${dept.id}`}
                           onClick={() => handleSelectUnit(dept.id)}
                           className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] flex items-center justify-between gap-2 transition-colors ${
                             isSelected
@@ -549,19 +694,19 @@ function AzdocSandboxContent() {
                         >
                           <span className="truncate">{dept.name_az}</span>
                           {counts.inbox > 0 ? (
-                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-[#72B7EB]/20 text-[#72B7EB] font-semibold">
+                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-[#72B7EB]/20 text-[#72B7EB] font-semibold tabular-nums">
                               {counts.inbox}
                             </span>
                           ) : counts.total > 0 ? (
                             <span
                               title={`${counts.completed} tamamlanmış sənəd`}
-                              className="inline-flex items-center gap-0.5 text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold"
+                              className="inline-flex items-center gap-0.5 text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold tabular-nums"
                             >
                               <span>{counts.total}</span>
                               <Check size={10} strokeWidth={2.25} className="shrink-0" />
                             </span>
                           ) : (
-                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 text-[#6B7280]">
+                            <span className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 text-[#6B7280] tabular-nums">
                               0
                             </span>
                           )}
@@ -570,11 +715,13 @@ function AzdocSandboxContent() {
                     })
                   )}
                 </div>
+
                 {unitFilter.trim() === '' && departments.length > 0 && (
                   <div className="border-t border-[#262933] px-3 py-1.5 text-[10.5px] text-[#6B7280] flex items-center justify-between">
                     <span>
                       {activeUnitCount} aktiv · {emptyUnitCount} boş bölmə
                     </span>
+                    <span>Cəmi {allCounts.total} sənəd</span>
                   </div>
                 )}
               </div>
@@ -582,7 +729,8 @@ function AzdocSandboxContent() {
           </div>
         </div>
 
-        <div className="flex-1 min-w-0 max-w-[360px]">
+        {/* Search Input with Clear Button */}
+        <div className="flex-1 min-w-0 max-w-[380px]">
           <div className="relative flex items-center">
             <Search
               size={14}
@@ -591,21 +739,39 @@ function AzdocSandboxContent() {
             />
             <input
               type="text"
+              data-testid="azdoc-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Qeydiyyat nömrəsi və ya mətn üzrə axtarış"
-              className="w-full h-[34px] bg-[#1B1D23] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-full pl-9 pr-4 text-[12.5px] text-[#E5E7EB] placeholder:text-[#6B7280] transition-colors"
+              placeholder="Qeydiyyat nömrəsi, bölmə və ya mətn axtar..."
+              className="w-full h-[34px] bg-[#1B1D23] border border-[#262933] focus:border-[#72B7EB]/60 focus:outline-none rounded-full pl-9 pr-8 text-[12.5px] text-[#E5E7EB] placeholder:text-[#6B7280] transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                data-testid="azdoc-search-clear-btn"
+                onClick={() => setSearchQuery('')}
+                aria-label="Axtarışı təmizlə"
+                className="absolute right-2.5 text-[#9CA3AF] hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="bg-[#1B1D23] border border-[#262933] rounded-full px-3 py-1.5 text-[12px] text-[#D1D5DB] flex items-center gap-2 whitespace-nowrap shrink-0">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
-            <span>Test Mühiti · BDU</span>
-          </div>
+          <button
+            type="button"
+            data-testid="azdoc-refresh-btn"
+            onClick={handleManualRefresh}
+            title="Siyahını yenilə"
+            className="h-[32px] px-2.5 bg-[#1B1D23] hover:bg-[#22252E] border border-[#262933] rounded-full text-[12px] text-[#D1D5DB] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#72B7EB]' : ''} />
+            <span className="hidden md:inline">Yenilə</span>
+          </button>
           <Link
-            href="/"
+            href="/inbox"
             className="bg-[#1B1D23] hover:bg-[#22252E] border border-[#262933] rounded-full px-3.5 py-1.5 text-[12px] font-medium text-[#E5E7EB] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <ArrowLeft size={13} strokeWidth={1.75} />
@@ -618,10 +784,10 @@ function AzdocSandboxContent() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Sidebar (196px) */}
         <aside className="w-[196px] shrink-0 bg-[#141519] border-r border-[#262933] flex flex-col justify-between p-3">
-          {/* ONLY 2 Navigation Buttons */}
           <nav className="space-y-1">
             <button
               type="button"
+              data-testid="azdoc-tab-inbox"
               onClick={() => handleTabChange('inbox')}
               className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'inbox'
@@ -638,10 +804,9 @@ function AzdocSandboxContent() {
                 <span>Gələnlər</span>
               </span>
               <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                  tab === 'inbox'
-                    ? 'bg-[#72B7EB] text-[#0E0F12]'
-                    : 'bg-[#262933] text-[#9CA3AF]'
+                data-testid="azdoc-tab-inbox-count"
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 tabular-nums ${
+                  tab === 'inbox' ? 'bg-[#72B7EB] text-[#0E0F12]' : 'bg-[#262933] text-[#9CA3AF]'
                 }`}
               >
                 {activeCounts.inbox}
@@ -650,6 +815,7 @@ function AzdocSandboxContent() {
 
             <button
               type="button"
+              data-testid="azdoc-tab-completed"
               onClick={() => handleTabChange('completed')}
               className={`w-full rounded-lg px-2.5 py-2 text-[13px] font-medium flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 ${
                 tab === 'completed'
@@ -666,10 +832,9 @@ function AzdocSandboxContent() {
                 <span>Tamamlananlar</span>
               </span>
               <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                  tab === 'completed'
-                    ? 'bg-[#72B7EB] text-[#0E0F12]'
-                    : 'text-[#6B7280]'
+                data-testid="azdoc-tab-completed-count"
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 tabular-nums ${
+                  tab === 'completed' ? 'bg-[#72B7EB] text-[#0E0F12]' : 'text-[#6B7280]'
                 }`}
               >
                 {activeCounts.completed}
@@ -691,13 +856,13 @@ function AzdocSandboxContent() {
           </div>
         </aside>
 
-        {/* Queue Column (276px) */}
-        <section className="w-[276px] shrink-0 bg-[#141519]/60 border-r border-[#262933] flex flex-col">
+        {/* Queue Column (286px) */}
+        <section className="w-[286px] shrink-0 bg-[#141519]/60 border-r border-[#262933] flex flex-col">
           <div className="h-[52px] shrink-0 px-3.5 border-b border-[#262933] flex items-center justify-between">
             <h2 className="text-[13px] font-semibold text-white">
               {tab === 'completed' ? 'Tamamlananlar' : 'Gələnlər qutusu'}
             </h2>
-            <span className="text-[12px] font-medium text-[#9CA3AF]">
+            <span className="text-[12px] font-medium text-[#9CA3AF] tabular-nums">
               {isContextTransitioning ? '—' : items.length}
             </span>
           </div>
@@ -709,7 +874,7 @@ function AzdocSandboxContent() {
                 <span>Yüklənir...</span>
               </div>
             ) : items.length === 0 ? (
-              <div className="py-12 px-4 text-center space-y-2">
+              <div className="py-12 px-4 text-center space-y-2.5">
                 <div className="mx-auto h-9 w-9 rounded-full bg-[#1B1D23] border border-[#262933] flex items-center justify-center text-[#6B7280]">
                   {tab === 'completed' ? (
                     <CheckCircle2 size={16} strokeWidth={1.75} />
@@ -724,6 +889,15 @@ function AzdocSandboxContent() {
                       ? 'Bu bölmədə tamamlanmış sənəd yoxdur'
                       : 'Bu bölmənin gələnlər qutusu boşdur'}
                 </p>
+                {debouncedQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-3 py-1 rounded-full bg-[#1B1D23] border border-[#262933] text-[11.5px] text-[#72B7EB] hover:bg-[#22252E]"
+                  >
+                    Axtarışı təmizlə
+                  </button>
+                )}
               </div>
             ) : (
               items.map((item) => {
@@ -732,7 +906,8 @@ function AzdocSandboxContent() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedId(item.id)}
+                    data-testid={`azdoc-queue-item-${item.id}`}
+                    onClick={() => handleSelectItem(item)}
                     className={`w-full text-left rounded-xl p-3 border transition-all ${
                       isSelected
                         ? 'bg-[#1B1D23] border-[#72B7EB]/60 ring-1 ring-[#72B7EB]/20'
@@ -743,7 +918,7 @@ function AzdocSandboxContent() {
                       <span className="text-[12px] font-bold text-white font-mono">
                         № {item.reg_number}
                       </span>
-                      <span className="text-[11px] text-[#6B7280] whitespace-nowrap shrink-0">
+                      <span className="text-[11px] text-[#6B7280] whitespace-nowrap shrink-0 tabular-nums">
                         {formatQueueTimestamp(item.delivered_at)}
                       </span>
                     </div>
@@ -752,7 +927,13 @@ function AzdocSandboxContent() {
                       {item.subject_title}
                     </p>
 
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {unitId === 'all' && (
+                      <p className="mt-1 text-[11px] text-[#9CA3AF] truncate">
+                        {item.unit_name_az}
+                      </p>
+                    )}
+
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {item.status === 'new' && (
                         <span className="bg-[#72B7EB]/15 text-[#72B7EB] border border-[#72B7EB]/30 text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                           Yeni
@@ -789,8 +970,11 @@ function AzdocSandboxContent() {
         {/* Right Detail Workspace */}
         <main className="flex-1 min-w-0 flex flex-col bg-[#0E0F12] overflow-hidden">
           {errorMsg && (
-            <div className="mx-6 mt-3 rounded-lg bg-rose-950/50 border border-rose-500/30 px-3.5 py-2 text-[12px] text-rose-300">
-              {errorMsg}
+            <div className="mx-6 mt-3 rounded-lg bg-rose-950/50 border border-rose-500/30 px-3.5 py-2 text-[12px] text-rose-300 flex items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg(null)}>
+                <X size={13} />
+              </button>
             </div>
           )}
 
@@ -811,12 +995,13 @@ function AzdocSandboxContent() {
               {/* Workspace Header */}
               <div className="h-[52px] shrink-0 px-6 border-b border-[#262933] bg-[#141519]/40 flex items-center justify-between gap-4">
                 <h1 className="text-[14px] font-semibold text-white truncate">
-                  Vətəndaş müraciəti · № {selected.reg_number}
+                  {selected.subject_title || 'Sənəd'} · № {selected.reg_number}
                 </h1>
 
                 <div className="flex items-center gap-2.5 shrink-0">
                   <button
                     type="button"
+                    data-testid="azdoc-btn-in-progress"
                     disabled={
                       updatingStatus !== null ||
                       selected.status === 'in_progress' ||
@@ -837,12 +1022,15 @@ function AzdocSandboxContent() {
 
                   <button
                     type="button"
+                    data-testid="azdoc-btn-completed"
                     disabled={updatingStatus !== null || selected.status === 'completed'}
                     onClick={() => handleUpdateStatus('completed')}
                     className={`text-[12px] font-semibold px-4 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
-                      selected.status === 'in_progress'
-                        ? 'bg-emerald-500 hover:bg-emerald-400 border border-emerald-400/40 text-[#0E0F12] shadow-sm shadow-emerald-500/20 disabled:opacity-50'
-                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-300 border border-emerald-500/30'
+                      selected.status === 'completed'
+                        ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400/70 cursor-default'
+                        : selected.status === 'in_progress'
+                          ? 'bg-emerald-500 hover:bg-emerald-400 border border-emerald-400/40 text-[#0E0F12] shadow-sm shadow-emerald-500/20 disabled:opacity-50'
+                          : 'bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-300 border border-emerald-500/30'
                     }`}
                   >
                     {updatingStatus === 'completed' ? (
@@ -857,14 +1045,31 @@ function AzdocSandboxContent() {
 
               {/* 2-Column Inner Workspace */}
               <div className="flex-1 min-h-0 flex overflow-hidden">
-                {/* Left: Byte-Immutable A4 Sheet + Integrity Bar */}
+                {/* Left: Real Original Document Viewer + Text Mode Toggle */}
                 <div className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col items-center">
-                  <div className="w-full max-w-[660px] flex flex-col gap-3">
-                    {/* A4 Sheet View Toggle Row */}
+                  <div className="w-full max-w-[820px] flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="inline-flex items-center rounded-lg bg-[#141519] border border-[#262933] p-0.5 shrink-0">
                         <button
                           type="button"
+                          data-testid="azdoc-view-original"
+                          onClick={() => setDocViewMode('original')}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            docViewMode === 'original'
+                              ? 'bg-[#1B1D23] text-white border border-[#262933]'
+                              : 'text-[#9CA3AF] hover:text-[#E5E7EB] border border-transparent'
+                          }`}
+                        >
+                          <Eye
+                            size={13}
+                            strokeWidth={1.75}
+                            className={docViewMode === 'original' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
+                          />
+                          <span>Orijinal Sənəd</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="azdoc-view-text"
                           onClick={() => setDocViewMode('text')}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                             docViewMode === 'text'
@@ -875,100 +1080,42 @@ function AzdocSandboxContent() {
                           <FileText
                             size={13}
                             strokeWidth={1.75}
-                            className={
-                              docViewMode === 'text' ? 'text-[#72B7EB]' : 'text-[#6B7280]'
-                            }
+                            className={docViewMode === 'text' ? 'text-[#72B7EB]' : 'text-[#6B7280]'}
                           />
                           <span>Sənəd Mətni</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setDocViewMode('page')}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                            docViewMode === 'page'
-                              ? 'bg-[#1B1D23] text-white border border-[#262933]'
-                              : 'text-[#9CA3AF] hover:text-[#E5E7EB] border border-transparent'
-                          }`}
-                        >
-                          <ImageIcon
-                            size={13}
-                            strokeWidth={1.75}
-                            className={
-                              docViewMode === 'page' ? 'text-[#72B7EB]' : 'text-[#6B7280]'
-                            }
-                          />
-                          <span>Orijinal Səhifə</span>
-                        </button>
                       </div>
 
-                      <a
-                        href={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?raw=1`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#9CA3AF] hover:text-[#72B7EB] whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        <ExternalLink size={12} strokeWidth={1.75} className="shrink-0" />
-                        <span>Orijinal faylı aç</span>
-                      </a>
+                      <span className="text-[11.5px] text-[#9CA3AF] truncate">
+                        {selected.original_filename}
+                      </span>
                     </div>
 
-                    <div className="bg-white text-[#111827] rounded-xl p-7 shadow-xl min-h-[340px]">
-                      {docViewMode === 'page' ? (
-                        (() => {
-                          const lowerFilename = selected.original_filename.toLowerCase();
-                          const supportsPageImg =
-                            pageImgErrorDocId !== selected.doc_id &&
-                            (selected.processing_channel === 'B' ||
-                              Boolean(selected.preview_image_path) ||
-                              ((selected.mime_type === 'application/pdf' ||
-                                lowerFilename.endsWith('.pdf')) &&
-                                !lowerFilename.endsWith('.docx') &&
-                                !lowerFilename.endsWith('.eml')));
-
-                          return supportsPageImg ? (
-                            <img
-                              src={`/api/documents/${encodeURIComponent(selected.doc_id)}/preview?page_img=1`}
-                              alt={selected.original_filename}
-                              onError={() => setPageImgErrorDocId(selected.doc_id)}
-                              className="w-full max-h-[460px] object-contain rounded-lg border border-gray-200 bg-gray-50"
-                            />
-                          ) : (
-                            <>
-                              <div className="mb-6 pb-4 border-b border-gray-200 flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <div className="h-8 w-8 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-600 shrink-0">
-                                    <FileText size={15} strokeWidth={1.75} />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <p className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-500">
-                                      Orijinal Fayl
-                                    </p>
-                                    <p className="text-[13px] font-semibold text-gray-900 truncate">
-                                      {selected.original_filename}
-                                    </p>
-                                  </div>
-                                </div>
-                                <span className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[11px] font-mono text-gray-600 whitespace-nowrap shrink-0">
-                                  {selected.original_filename.split('.').pop()?.toUpperCase() ||
-                                    'FAYL'}
-                                </span>
-                              </div>
-                              {renderA4DocumentBody(selected.extracted_text_original)}
-                            </>
-                          );
-                        })()
-                      ) : (
-                        renderA4DocumentBody(selected.extracted_text_original)
-                      )}
-                    </div>
+                    {docViewMode === 'original' ? (
+                      <OriginalDocumentViewer
+                        doc={{
+                          id: selected.doc_id,
+                          original_filename: selected.original_filename,
+                          mime_type: selected.mime_type,
+                          processing_channel: selected.processing_channel,
+                          subject_title: selected.subject_title,
+                          extracted_text_original: selected.extracted_text_original,
+                          attachments: selected.attachments,
+                          attachment_files: selected.attachment_files,
+                          file_sha256: selected.file_sha256,
+                        }}
+                        theme="dark"
+                        minHeightClass="min-h-[480px]"
+                      />
+                    ) : (
+                      <div className="bg-white text-[#111827] rounded-xl p-7 shadow-xl min-h-[340px]">
+                        {renderA4DocumentBody(selected.extracted_text_original)}
+                      </div>
+                    )}
 
                     <div className="bg-emerald-950/50 border border-emerald-500/30 rounded-lg px-3.5 py-2 flex items-center justify-between gap-3 text-[12px] text-emerald-300">
                       <span className="flex items-center gap-2 min-w-0 truncate">
-                        <ShieldCheck
-                          size={15}
-                          strokeWidth={1.75}
-                          className="shrink-0 text-emerald-400"
-                        />
+                        <ShieldCheck size={15} strokeWidth={1.75} className="shrink-0 text-emerald-400" />
                         <span className="truncate">{getIntegrityLabel(selected)}</span>
                       </span>
                       <span className="font-mono text-[11px] text-emerald-300/90 whitespace-nowrap shrink-0">
@@ -982,12 +1129,17 @@ function AzdocSandboxContent() {
                 <aside className="w-[290px] shrink-0 border-l border-[#262933] bg-[#141519]/50 p-5 overflow-y-auto space-y-5">
                   <h2 className="text-[13px] font-semibold text-white">Sənəd məlumatları</h2>
 
+                  {selected.is_co_executor && (
+                    <div className="rounded-lg bg-violet-500/10 border border-violet-500/30 px-3 py-2 text-[11.5px] text-violet-200 leading-snug">
+                      Bu sənəd sizə <strong>Həmicraçı</strong> olaraq yönləndirilib. Əsas icraçı:{' '}
+                      <strong>{selected.unit_name_az}</strong>.
+                    </div>
+                  )}
+
                   <div className="space-y-4">
                     <div>
                       <p className="text-[11px] text-[#9CA3AF] mb-1">Əsas icraçı</p>
-                      <p className="text-[13px] font-semibold text-white">
-                        {selected.unit_name_az}
-                      </p>
+                      <p className="text-[13px] font-semibold text-white">{selected.unit_name_az}</p>
                     </div>
 
                     <div>
@@ -1024,7 +1176,10 @@ function AzdocSandboxContent() {
                       {(() => {
                         const stage = getStageDisplay(selected);
                         return (
-                          <p className={`text-[13px] font-semibold ${stage.className}`}>
+                          <p
+                            data-testid="azdoc-selected-stage"
+                            className={`text-[13px] font-semibold ${stage.className}`}
+                          >
                             {stage.label}
                           </p>
                         );
@@ -1033,9 +1188,7 @@ function AzdocSandboxContent() {
                   </div>
 
                   <div className="bg-[#1B1D23] border border-[#262933] rounded-xl p-4 space-y-2">
-                    <p className="text-[11px] font-medium text-[#9CA3AF]">
-                      Dərkənar layihəsi
-                    </p>
+                    <p className="text-[11px] font-medium text-[#9CA3AF]">Təsdiqlənmiş dərkənar</p>
                     <p className="text-[12.5px] leading-relaxed text-[#E5E7EB]">
                       {selected.derkenar_az}
                     </p>
@@ -1046,6 +1199,17 @@ function AzdocSandboxContent() {
           )}
         </main>
       </div>
+
+      {/* Confirmation Toast */}
+      {statusToast && (
+        <div
+          data-testid="azdoc-status-toast"
+          className="fixed bottom-4 right-4 z-50 bg-[#1B1D23] text-white border border-emerald-500/40 rounded-xl shadow-2xl px-4 py-2.5 flex items-center gap-2.5 text-[12.5px] relay-modal-in"
+        >
+          <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+          <span>{statusToast}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1055,7 +1219,7 @@ export default function AzdocSandboxPage() {
     <Suspense
       fallback={
         <div className="h-screen w-full bg-[#0E0F12] text-[#9CA3AF] flex items-center justify-center text-[13px]">
-          AZDOC Pro yüklənir...
+          AzDOC Pro yüklənir...
         </div>
       }
     >

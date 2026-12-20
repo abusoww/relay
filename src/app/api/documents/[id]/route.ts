@@ -30,11 +30,11 @@ export async function GET(
       }
     }
 
-    let repeatDoc: { id: string; reg_number: string | null; created_at: string } | null = null;
+    let repeatDoc: { id: string; reg_number: string | null; folder: string; created_at: string } | null = null;
     if (row.repeat_appeal_of_doc_id) {
-      const r = toPlain<{ id: string; reg_number: string | null; created_at: string }>(
+      const r = toPlain<{ id: string; reg_number: string | null; folder: string; created_at: string }>(
         db
-          .prepare('SELECT id, reg_number, created_at FROM documents WHERE id = ?')
+          .prepare('SELECT id, reg_number, folder, created_at FROM documents WHERE id = ?')
           .get(row.repeat_appeal_of_doc_id)
       );
       if (r) repeatDoc = r;

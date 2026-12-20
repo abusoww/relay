@@ -1,6 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { enrichDocument, getDb, getDepartments, toPlainAll } from '@/lib/db';
-import type { DocumentRow } from '@/lib/types';
+import {
+  autoArchiveExpiredDocuments,
+  enrichDocument,
+  getDb,
+  getDepartments,
+  toPlainAll,
+} from '@/lib/db';
+import { normalizeAzSearch } from '@/lib/summary-brief';
+import type { DocumentRow, PiiVaultItem } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,11 +53,12 @@ function matchesSig(doc: DocumentRow, sig: string): boolean {
 export async function GET(request: NextRequest) {
   try {
     const db = getDb();
+    autoArchiveExpiredDocuments(db);
     const { searchParams } = request.nextUrl;
     const folder = searchParams.get('folder') || 'inbox';
     const scope = (searchParams.get('scope') || '').trim();
     const filter = searchParams.get('filter') || 'all';
-    const q = (searchParams.get('q') || '').trim().toLowerCase();
+    const q = normalizeAzSearch(searchParams.get('q') || '');
     const unit = (searchParams.get('unit') || '').trim();
     const format = (searchParams.get('format') || 'all').trim();
     const sla = (searchParams.get('sla') || 'all').trim();
@@ -65,6 +73,7 @@ export async function GET(request: NextRequest) {
       sent: 0,
       quarantine: 0,
       spam: 0,
+      archive: 0,
       urgent: 0,
       fraud: 0,
     };
@@ -74,6 +83,7 @@ export async function GET(request: NextRequest) {
       else if (r.folder === 'sent') counts.sent += 1;
       else if (r.folder === 'quarantine') counts.quarantine += 1;
       else if (r.folder === 'spam') counts.spam += 1;
+      else if (r.folder === 'archive') counts.archive += 1;
       if (
         r.folder === 'inbox' &&
         (r.sla_tier === 'IMMEDIATE_24H' || r.sla_tier === 'FORWARDING_3D')
@@ -85,7 +95,23 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    let filtered = allRows.map(enrichDocument);
+    const vaultRows = toPlainAll<{ doc_id: string; pii_map_json: string }>(
+      db.prepare('SELECT doc_id, pii_map_json FROM pii_vault').all()
+    );
+    const vaultMap = new Map<string, PiiVaultItem[]>();
+    for (const vr of vaultRows) {
+      if (!vr.pii_map_json) continue;
+      try {
+        const parsed = JSON.parse(vr.pii_map_json);
+        if (Array.isArray(parsed)) {
+          vaultMap.set(vr.doc_id, parsed as PiiVaultItem[]);
+        }
+      } catch {
+        // ignore malformed vault row
+      }
+    }
+
+    let filtered = allRows.map((row) => enrichDocument(row, vaultMap.get(row.id) ?? []));
     if (scope === 'active') {
       filtered = filtered.filter(
         (d) =>
@@ -113,6 +139,24 @@ export async function GET(request: NextRequest) {
       );
     } else if (filter === 'low_confidence') {
       filtered = filtered.filter((d) => d.ai_confidence < 85);
+    } else if (filter === 'signed') {
+      filtered = filtered.filter(
+        (d) =>
+          d.signature_status === 'sima_valid' ||
+          d.signature_status === 'asan_valid' ||
+          d.signature_status === 'digital_valid' ||
+          d.signature_status === 'handwritten_detected'
+      );
+    } else if (filter === 'scans') {
+      filtered = filtered.filter(
+        (d) => d.processing_channel === 'B' || (d.mime_type || '').toLowerCase().startsWith('image/')
+      );
+    } else if (filter === 'repeat') {
+      filtered = filtered.filter(
+        (d) => Boolean(d.repeat_appeal_of_doc_id || d.duplicate_of_doc_id)
+      );
+    } else if (filter === 'auto_routed') {
+      filtered = filtered.filter((d) => d.auto_routed === 1);
     } else if (filter === 'fraud') {
       filtered = filtered.filter(
         (d) =>
@@ -153,16 +197,16 @@ export async function GET(request: NextRequest) {
 
     if (q) {
       filtered = filtered.filter((d) => {
-        const hay = [
-          d.subject_title,
-          d.original_filename,
-          d.reg_number ?? '',
-          d.final_unit_name_az,
-          d.extracted_text_original,
-          d.summary_az,
-        ]
-          .join(' ')
-          .toLowerCase();
+        const hay = normalizeAzSearch(
+          [
+            d.subject_title,
+            d.original_filename,
+            d.reg_number ?? '',
+            d.final_unit_name_az,
+            d.extracted_text_original,
+            d.summary_az,
+          ].join(' ')
+        );
         return hay.includes(q);
       });
     }

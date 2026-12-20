@@ -19,6 +19,7 @@ export async function POST(
 
     const body = (await request.json().catch(() => ({}))) as {
       status?: 'in_progress' | 'completed';
+      acting_unit_id?: string;
     };
     if (body.status !== 'in_progress' && body.status !== 'completed') {
       return NextResponse.json(
@@ -86,13 +87,22 @@ export async function POST(
         now,
         row.doc_id
       );
+      const actorUnitId =
+        body.acting_unit_id && body.acting_unit_id !== 'all'
+          ? body.acting_unit_id
+          : row.unit_id;
+
       appendAuditLog(db, {
-        actor: `${getShortUnitNameAz(row.unit_id)}`,
+        actor: `${getShortUnitNameAz(actorUnitId)}`,
         action: actionLabel,
         docId: row.doc_id,
         aiUnit: row.ai_suggested_unit_id ?? null,
         finalUnit: row.unit_id,
-        details: { reg_number: row.reg_number, status: nextStatus },
+        details: {
+          reg_number: row.reg_number,
+          status: nextStatus,
+          acting_unit_id: actorUnitId,
+        },
         inTransaction: true,
       });
       db.exec('COMMIT');

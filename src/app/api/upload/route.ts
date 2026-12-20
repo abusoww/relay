@@ -39,6 +39,20 @@ export async function POST(request: NextRequest) {
       buffer = Buffer.from(await file.arrayBuffer());
       originalFilename = file.name || 'upload.bin';
       mimeType = file.type || undefined;
+    } else if (contentType.includes('message/rfc822')) {
+      const rawBuf = Buffer.from(await request.arrayBuffer());
+      if (rawBuf.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Boş e-poçt gövdəsi (.eml)' }, { status: 400 });
+      }
+      if (rawBuf.length > MAX_FILE_BYTES) {
+        return NextResponse.json(
+          { ok: false, error: 'E-poçt ölçüsü 15 MB limitindən böyükdür' },
+          { status: 413 }
+        );
+      }
+      buffer = rawBuf;
+      originalFilename = `email_${Date.now()}.eml`;
+      mimeType = 'message/rfc822';
     } else {
       const body = (await request.json().catch(() => null)) as {
         filename?: string;

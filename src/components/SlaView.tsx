@@ -3,16 +3,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   ChevronRight,
   Lock,
+  RotateCcw,
   Search,
+  X,
 } from 'lucide-react';
 import type { DocFolder } from '@/lib/types';
+import { Tooltip } from './Tooltip';
 import { formatShortDateAz } from './ui-helpers';
 
 type UnitFilterType = 'all' | 'faculty' | 'admin_unit';
+type SlaSortColumn =
+  | 'name_az'
+  | 'category_label_az'
+  | 'active_count'
+  | 'urgency'
+  | 'sla_load'
+  | 'nearest_due_iso';
 
 export interface SlaViewProps {
   refreshKey: number;
@@ -58,6 +71,16 @@ interface SlaOverviewResponse {
     faculty: number;
     admin_unit: number;
   };
+}
+
+function normalizeAzClient(input: string): string {
+  return input
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'ı')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\u0307/g, '')
+    .trim();
 }
 
 function renderUrgentBadge(doc: SlaUrgentDoc): React.ReactNode {
@@ -142,6 +165,7 @@ function renderUrgentBadge(doc: SlaUrgentDoc): React.ReactNode {
 
 function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   pct: number;
+  severityRank: number;
   barClass: string;
   labelClass: string;
   statusLabel: string;
@@ -154,6 +178,7 @@ function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   if (u.urgent_24h > 0) {
     return {
       pct,
+      severityRank: 4,
       barClass: 'bg-[#DC2626]',
       labelClass: 'text-[#DC2626]',
       statusLabel: 'Kritik · 24s',
@@ -162,6 +187,7 @@ function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   if (u.urgent_3d > 0) {
     return {
       pct,
+      severityRank: 3,
       barClass: 'bg-[#D97706]',
       labelClass: 'text-[#B45309]',
       statusLabel: 'Nəzarət · 3g',
@@ -170,6 +196,7 @@ function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   if (u.confidential_count > 0 || u.local_only_count > 0) {
     return {
       pct,
+      severityRank: 2,
       barClass: 'bg-[#7C3AED]',
       labelClass: 'text-[#6D28D9]',
       statusLabel: 'Məxfi',
@@ -178,6 +205,7 @@ function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   if (u.active_count > 0) {
     return {
       pct,
+      severityRank: 1,
       barClass: 'bg-[#2563EB]',
       labelClass: 'text-[#374151]',
       statusLabel: 'Normal',
@@ -185,16 +213,28 @@ function getSlaLoadMeta(u: SlaUnitStat, maxActive: number): {
   }
   return {
     pct: 0,
+    severityRank: 0,
     barClass: 'bg-transparent',
     labelClass: 'text-[#9CA3AF]',
     statusLabel: 'Boş',
   };
 }
 
+function getUrgencyWeight(u: SlaUnitStat): number {
+  return (
+    u.urgent_24h * 1000 +
+    u.urgent_3d * 100 +
+    u.confidential_count * 10 +
+    u.local_only_count
+  );
+}
+
 export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
   const [typeFilter, setTypeFilter] = useState<UnitFilterType>('all');
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortCol, setSortCol] = useState<SlaSortColumn | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [data, setData] = useState<SlaOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -236,28 +276,110 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
     };
   }, [typeFilter, urgentOnly, refreshKey]);
 
-  const filteredUnits = useMemo(() => {
-    const list = data?.unit_stats ?? [];
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (u) =>
-        u.name_az.toLowerCase().includes(q) ||
-        u.category_label_az.toLowerCase().includes(q)
-    );
-  }, [data, searchQuery]);
-
   const maxActive = Math.max(
     3,
     ...((data?.unit_stats ?? []).map((x) => x.active_count))
   );
 
+  const handleSortClick = (col: SlaSortColumn) => {
+    if (sortCol === col) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(col);
+      setSortDir(col === 'name_az' || col === 'category_label_az' || col === 'nearest_due_iso' ? 'asc' : 'desc');
+    }
+  };
+
+  const filteredAndSortedUnits = useMemo(() => {
+    const list = data?.unit_stats ?? [];
+    const q = normalizeAzClient(searchQuery);
+    const filtered = q
+      ? list.filter(
+          (u) =>
+            normalizeAzClient(u.name_az).includes(q) ||
+            normalizeAzClient(u.category_label_az).includes(q)
+        )
+      : [...list];
+
+    if (!sortCol) return filtered;
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return filtered.sort((a, b) => {
+      switch (sortCol) {
+        case 'name_az':
+          return a.name_az.localeCompare(b.name_az, 'az') * dir;
+        case 'category_label_az': {
+          const cmp = a.category_label_az.localeCompare(b.category_label_az, 'az');
+          return cmp !== 0 ? cmp * dir : a.name_az.localeCompare(b.name_az, 'az');
+        }
+        case 'active_count': {
+          const diff = a.active_count - b.active_count;
+          return diff !== 0 ? diff * dir : a.name_az.localeCompare(b.name_az, 'az');
+        }
+        case 'urgency': {
+          const diff = getUrgencyWeight(a) - getUrgencyWeight(b);
+          return diff !== 0 ? diff * dir : (a.active_count - b.active_count) * dir;
+        }
+        case 'sla_load': {
+          const la = getSlaLoadMeta(a, maxActive);
+          const lb = getSlaLoadMeta(b, maxActive);
+          const rankDiff = la.severityRank - lb.severityRank;
+          if (rankDiff !== 0) return rankDiff * dir;
+          const pctDiff = la.pct - lb.pct;
+          return pctDiff !== 0 ? pctDiff * dir : a.name_az.localeCompare(b.name_az, 'az');
+        }
+        case 'nearest_due_iso': {
+          const ta = a.nearest_due_iso ? Date.parse(a.nearest_due_iso) : Number.NaN;
+          const tb = b.nearest_due_iso ? Date.parse(b.nearest_due_iso) : Number.NaN;
+          const aValid = Number.isFinite(ta);
+          const bValid = Number.isFinite(tb);
+          if (!aValid && !bValid) return a.name_az.localeCompare(b.name_az, 'az');
+          if (!aValid) return 1;
+          if (!bValid) return -1;
+          return (ta - tb) * dir;
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [data, searchQuery, sortCol, sortDir, maxActive]);
+
+  const hasActiveFilters =
+    typeFilter !== 'all' || urgentOnly || searchQuery.trim() !== '' || sortCol !== null;
+
+  const handleResetAll = () => {
+    setTypeFilter('all');
+    setUrgentOnly(false);
+    setSearchQuery('');
+    setSortCol(null);
+  };
+
+  const renderSortIcon = (col: SlaSortColumn) => {
+    if (sortCol !== col) {
+      return <ArrowUpDown size={13} strokeWidth={1.75} className="text-[#9CA3AF] shrink-0" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp size={13} strokeWidth={2.2} className="text-[#2563EB] shrink-0" />
+    ) : (
+      <ArrowDown size={13} strokeWidth={2.2} className="text-[#2563EB] shrink-0" />
+    );
+  };
+
   const urgentDocs = data?.urgent_docs ?? [];
   const counts = data?.counts ?? { all: 36, faculty: 16, admin_unit: 20 };
 
+  const sortableHeaders: Array<{ col: SlaSortColumn; label: string; tip?: string }> = [
+    { col: 'name_az', label: 'Bölmə' },
+    { col: 'category_label_az', label: 'Növ' },
+    { col: 'active_count', label: 'Aktiv', tip: 'Bölmənin hazırda icrada və ya təsdiq gözləyən aktiv sənədlərinin sayı' },
+    { col: 'urgency', label: 'Təcili / Qeyd', tip: '24 saatlıq (M.10.4), 3 günlük (M.7.10) və məxfi (M.7.13 / M.2.1.6) sənədlər' },
+    { col: 'sla_load', label: 'İcra Yükü (SLA)', tip: 'Qanun 1308-IVQ üzrə bölmənin icra müddəti yükü və təcililik səviyyəsi' },
+    { col: 'nearest_due_iso', label: 'Ən Yaxın Son Tarix', tip: 'Bölmədə vaxtı ən tez bitən sənədin rəsmi son icra tarixi' },
+  ];
+
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#F5F6F8]">
-      <div className="mx-auto max-w-[1440px] px-6 py-6 space-y-5">
+    <div className="h-full w-full overflow-y-auto bg-[#EEF0F4]">
+      <div className="mx-auto max-w-[1440px] px-6 py-5 space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -283,11 +405,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
         {urgentDocs.length > 0 ? (
           <section className="overflow-hidden rounded-xl border border-[#FECACA] bg-white">
             <div className="flex items-center gap-2 border-b border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5">
-              <AlertTriangle
-                size={15}
-                strokeWidth={1.75}
-                className="text-[#DC2626] shrink-0"
-              />
+              <AlertTriangle size={15} strokeWidth={1.75} className="text-[#DC2626] shrink-0" />
               <h2 className="text-[13px] font-semibold text-[#991B1B]">
                 Təcili və Məxfi Nəzarət ({urgentDocs.length})
               </h2>
@@ -299,7 +417,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                   <div
                     key={d.id}
                     onClick={() => onOpenDoc(d.id, targetFolder)}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 cursor-pointer hover:bg-[#EFF6FF]/50 transition-colors group"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 cursor-pointer hover:bg-[#EFF6FF]/50 transition-colors group"
                   >
                     <div className="min-w-0 flex-1 text-[13px] text-[#111827] truncate">
                       <span className="font-semibold">
@@ -333,18 +451,14 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
           </section>
         ) : (
           <div className="flex items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-[13px] font-medium text-[#065F46]">
-            <CheckCircle2
-              size={15}
-              strokeWidth={1.75}
-              className="text-[#059669] shrink-0"
-            />
+            <CheckCircle2 size={15} strokeWidth={1.75} className="text-[#059669] shrink-0" />
             <span>Təcili və ya vaxtı çatan müraciət yoxdur</span>
           </div>
         )}
 
         {/* Main 36-unit Table Card */}
-        <section className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3">
+        <section className="overflow-hidden rounded-xl border border-[#D5DAE2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5DAE2] px-4 py-3">
             <div className="relative w-full sm:w-[290px]">
               <Search
                 size={14}
@@ -356,8 +470,18 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="36 BDU bölməsi arasında axtar..."
-                className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] py-1.5 pl-8 pr-3 text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] py-1.5 pl-8 pr-8 text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB] focus:bg-white focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Axtarışı təmizlə"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#4B5563]"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -368,7 +492,7 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                   setUrgentOnly(false);
                 }}
                 className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  typeFilter === 'all'
+                  typeFilter === 'all' && !urgentOnly
                     ? 'bg-[#EFF6FF] text-[#2563EB]'
                     : 'text-[#4B5563] hover:bg-[#F3F4F6]'
                 }`}
@@ -403,34 +527,66 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
               >
                 Mərkəz &amp; Şöbələr ({counts.admin_unit})
               </button>
-              <button
-                type="button"
-                onClick={() => setUrgentOnly((prev) => !prev)}
-                className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  urgentOnly
-                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
-                    : 'text-[#4B5563] hover:bg-[#F3F4F6]'
-                }`}
-              >
-                Yalnız təcili
-              </button>
+              <Tooltip content="Yalnız 24 saatlıq (M.10.4) və ya 3 günlük (M.7.10) təcili sənədi olan bölmələri göstər">
+                <button
+                  type="button"
+                  onClick={() => setUrgentOnly((prev) => !prev)}
+                  className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    urgentOnly
+                      ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
+                      : 'text-[#4B5563] hover:bg-[#F3F4F6]'
+                  }`}
+                >
+                  Yalnız təcili
+                </button>
+              </Tooltip>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  data-testid="sla-clear-filters-btn"
+                  onClick={handleResetAll}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#374151] hover:bg-[#F3F4F6] hover:text-[#111827] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw size={12} strokeWidth={2} />
+                  <span>Təmizlə</span>
+                </button>
+              )}
             </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[12px] font-medium text-[#6B7280]">
-                  <th className="px-4 py-2.5 font-medium">Bölmə</th>
-                  <th className="px-4 py-2.5 font-medium">Növ</th>
-                  <th className="px-4 py-2.5 font-medium">Aktiv</th>
-                  <th className="px-4 py-2.5 font-medium">Təcili / Qeyd</th>
-                  <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                    İcra Yükü (SLA)
-                  </th>
-                  <th className="px-4 py-2.5 font-medium whitespace-nowrap">
-                    Ən Yaxın Son Tarix
-                  </th>
+                <tr className="border-b border-[#D5DAE2] bg-[#F8F9FB] text-[12px] font-medium text-[#64748B]">
+                  {sortableHeaders.map(({ col, label, tip }) => {
+                    const isActive = sortCol === col;
+                    return (
+                      <th key={col} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                        <Tooltip content={tip} side="bottom">
+                          <button
+                            type="button"
+                            data-testid={`sla-sort-${col}`}
+                            onClick={() => handleSortClick(col)}
+                            aria-sort={
+                              isActive
+                                ? sortDir === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded px-1 -ml-1 py-0.5 transition-colors select-none ${
+                              isActive
+                                ? 'text-[#1D4ED8] font-semibold bg-[#EFF6FF]/80'
+                                : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60'
+                            }`}
+                          >
+                            <span>{label}</span>
+                            {renderSortIcon(col)}
+                          </button>
+                        </Tooltip>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6] text-[13px]">
@@ -440,14 +596,14 @@ export function SlaView({ refreshKey, onSelectUnit, onOpenDoc }: SlaViewProps) {
                       Yüklənir...
                     </td>
                   </tr>
-                ) : filteredUnits.length === 0 ? (
+                ) : filteredAndSortedUnits.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-[#6B7280]">
                       Uyğun bölmə tapılmadı
                     </td>
                   </tr>
                 ) : (
-                  filteredUnits.map((u) => {
+                  filteredAndSortedUnits.map((u) => {
                     const hasNotes =
                       u.urgent_24h > 0 ||
                       u.urgent_3d > 0 ||

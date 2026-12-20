@@ -2,13 +2,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
+  Archive,
   ArrowUpRight,
   Ban,
   Building2,
-  Check,
-  ChevronsUpDown,
-  GitFork,
   Inbox,
   Lock,
   LogOut,
@@ -20,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { Tooltip } from './Tooltip';
 import type { DocFolder } from '@/lib/types';
 
 export type ActiveNavView = 'folder' | 'sla' | 'security';
@@ -38,51 +38,86 @@ export const BDU_CLERKS: ClerkProfile[] = [
     email: 'n.abusov@bsu.edu.az',
     initials: 'NA',
   },
-  {
-    name: 'A. Məmmədova',
-    role: 'Baş mütəxəssis · Ümumi Şöbə',
-    email: 'a.memmedova@bsu.edu.az',
-    initials: 'AM',
-  },
 ];
+
+export interface FolderCounts {
+  inbox: number;
+  sent: number;
+  quarantine: number;
+  spam: number;
+  archive: number;
+  urgent: number;
+}
 
 export interface AppShellProps {
   activeView: ActiveNavView;
   activeFolder: DocFolder | 'all';
-  counts: { inbox: number; sent: number; quarantine: number; spam: number; urgent: number };
+  counts: FolderCounts;
   activeClerk: ClerkProfile;
-  systemHealthText?: string;
   isBusy?: boolean;
-  onSelectFolder: (folder: DocFolder) => void;
-  onSelectView: (view: ActiveNavView) => void;
+  reducedMotion?: boolean;
   onOpenUpload: () => void;
   onOpenSettings: () => void;
   onSwitchClerk: (clerk: ClerkProfile) => void;
+  onResetSelection?: () => void;
   children: React.ReactNode;
 }
+
+/**
+ * Unified Relay Swiss Geometric Dispatch Mark (synced identically with app/src/app/icon.svg)
+ */
+export function RelayBrandEmblem({ size = 30 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="32" height="32" rx="7.5" fill="#235789" />
+      <rect x="7.5" y="7.5" width="3.5" height="17" rx="0.75" fill="#FFFFFF" />
+      <polygon points="13,7.5 18.25,7.5 25.5,14.75 20.25,14.75" fill="#FFFFFF" />
+      <polygon points="20.25,17.25 25.5,17.25 18.25,24.5 13,24.5" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+const FOLDER_ROUTE_MAP: Record<DocFolder, string> = {
+  inbox: '/inbox',
+  sent: '/sent',
+  quarantine: '/quarantine',
+  spam: '/spam',
+  archive: '/archive',
+};
+
+const NAV_SPRING = { type: 'spring' as const, stiffness: 460, damping: 36, mass: 0.85 };
 
 export function AppShell({
   activeView,
   activeFolder,
   counts,
   activeClerk,
-  systemHealthText = '4/4 sistem hazırdır',
   isBusy = false,
-  onSelectFolder,
-  onSelectView,
+  reducedMotion = false,
   onOpenUpload,
   onOpenSettings,
   onSwitchClerk,
+  onResetSelection,
   children,
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const manualToggleRef = useRef(false);
   const [ssoMenuOpen, setSsoMenuOpen] = useState(false);
   const [sessionLocked, setSessionLocked] = useState(false);
   const ssoRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const syncCollapse = () => {
-      if (window.innerWidth <= 1360) {
+      if (manualToggleRef.current) return;
+      if (window.innerWidth <= 1280) {
         setCollapsed(true);
       } else {
         setCollapsed(false);
@@ -99,361 +134,459 @@ export function AppShell({
         setSsoMenuOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSsoMenuOpen(false);
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const folderItems: Array<{
     id: DocFolder;
+    href: string;
     label: string;
     count: number;
     icon: React.ComponentType<{ className?: string; size?: number; strokeWidth?: number }>;
     badgeTone: 'blue' | 'red' | 'neutral';
   }> = [
-    { id: 'inbox', label: 'Gələnlər', count: counts.inbox, icon: Inbox, badgeTone: 'blue' },
-    { id: 'sent', label: 'Göndərilənlər', count: counts.sent, icon: Send, badgeTone: 'neutral' },
+    { id: 'inbox', href: FOLDER_ROUTE_MAP.inbox, label: 'Gələnlər', count: counts.inbox, icon: Inbox, badgeTone: 'blue' },
+    { id: 'sent', href: FOLDER_ROUTE_MAP.sent, label: 'Göndərilənlər', count: counts.sent, icon: Send, badgeTone: 'neutral' },
     {
       id: 'quarantine',
+      href: FOLDER_ROUTE_MAP.quarantine,
       label: 'Karantin',
       count: counts.quarantine,
       icon: ShieldAlert,
       badgeTone: counts.quarantine > 0 ? 'red' : 'neutral',
     },
-    { id: 'spam', label: 'Spam / Kənar', count: counts.spam, icon: Ban, badgeTone: 'neutral' },
+    { id: 'spam', href: FOLDER_ROUTE_MAP.spam, label: 'Spam / Kənar', count: counts.spam, icon: Ban, badgeTone: 'neutral' },
+    { id: 'archive', href: FOLDER_ROUTE_MAP.archive, label: 'Arxiv', count: counts.archive, icon: Archive, badgeTone: 'neutral' },
   ];
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#F5F6F8] text-[#111827]">
-      {/* Unified 48px Enterprise Top Bar */}
-      <header className="h-12 shrink-0 bg-white border-b border-[#E5E7EB] px-4 flex items-center justify-between z-20 relative">
-        {isBusy && (
-          <div className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden bg-blue-100 pointer-events-none">
-            <div className="h-full w-1/2 bg-[#2563EB] relay-top-bar-loading" />
-          </div>
-        )}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            title={collapsed ? 'Menyunu genişləndir' : 'Menyunu yığ'}
-            className="p-1.5 rounded-md text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] transition-colors"
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={15} strokeWidth={1.75} />
-            ) : (
-              <PanelLeftClose size={15} strokeWidth={1.75} />
-            )}
-          </button>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-[#2563EB]">
-              <GitFork size={14} strokeWidth={2} />
-            </span>
-            <span className="font-semibold text-[15px] tracking-tight text-[#111827]">Relay</span>
-            <span className="text-[13px] text-[#9CA3AF] font-normal whitespace-nowrap">
-              · BDU · AzDOC
-            </span>
-          </div>
-        </div>
+    <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      <div className="h-screen w-screen overflow-hidden flex bg-[#F3F4F6] text-[#0F172A] relative">
+        {/* Subtle 2px top progress bar only when loading */}
+        <AnimatePresence>
+          {isBusy && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="fixed top-0 left-0 right-0 h-[2.5px] overflow-hidden bg-slate-200 pointer-events-none z-50"
+            >
+              <div className="h-full w-1/2 bg-[#235789] relay-top-bar-loading" />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 text-[12px] text-[#4B5563] whitespace-nowrap">
-            <span
-              className={`h-2 w-2 rounded-full shrink-0 ${
-                systemHealthText.toLowerCase().includes('oflayn')
-                  ? 'bg-amber-500'
-                  : 'bg-emerald-500'
-              }`}
-            />
-            <span>{systemHealthText}</span>
-          </div>
-          <Link
-            href="/azdoc-sandbox"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-[12.5px] font-medium text-[#111827] transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>AzDOC Pro</span>
-            <ArrowUpRight size={13} strokeWidth={1.8} className="text-[#6B7280]" />
-          </Link>
-        </div>
-      </header>
-
-      {/* Main Content Area: Sidebar + Active View */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Navigation Sidebar (212px full, 56px collapsed rail) */}
+        {/* Persistent Left Navigation Sidebar — Architectural neutral surface, solid ink active fills */}
         <aside
+          data-testid="relay-sidebar"
           className={`${
-            collapsed ? 'w-[60px]' : 'w-[212px]'
-          } shrink-0 bg-[#FAFAFB] border-r border-[#E5E7EB] flex flex-col justify-between transition-[width] duration-150 select-none z-10`}
+            collapsed ? 'w-[64px]' : 'w-[228px]'
+          } shrink-0 bg-[#F7F8FA] border-r border-[#D1D5DB] flex flex-col justify-between transition-[width] duration-200 ease-out select-none z-40`}
         >
-          <div className="p-2.5 flex flex-col gap-1 overflow-y-auto">
-            {/* Primary Upload / Scan CTA */}
-            <button
-              type="button"
-              onClick={onOpenUpload}
-              title="Yüklə / Skan et"
-              data-testid="open-upload-btn"
-              className={`h-9 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-medium text-[13px] flex items-center justify-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0 mb-2 ${
-                collapsed ? 'px-0' : 'px-3'
+          <div className="flex flex-col min-h-0 flex-1">
+            {/* Aligned h-12 Sidebar Brand Header */}
+            <div
+              className={`h-12 shrink-0 border-b border-[#D1D5DB] bg-white flex items-center ${
+                collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
               }`}
             >
-              <Plus size={15} strokeWidth={2.2} />
-              {!collapsed && <span>Yüklə / Skan et</span>}
-            </button>
-
-            {/* 4 Clean Folders */}
-            <nav className="flex flex-col gap-0.5" aria-label="Qovluqlar">
-              {folderItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeView === 'folder' && activeFolder === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`nav-folder-${item.id}`}
-                    title={item.label}
-                    onClick={() => {
-                      onSelectView('folder');
-                      onSelectFolder(item.id);
-                    }}
-                    className={`h-9 rounded-lg flex items-center ${
-                      collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
-                    } text-[13px] transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
-                        : 'text-[#374151] hover:bg-[#F3F4F6] font-normal'
-                    }`}
+              {collapsed ? (
+                <Tooltip content="Ana səhifə (Relay)" side="right">
+                  <Link
+                    href="/"
+                    data-testid="relay-brand-logo"
+                    onClick={() => onResetSelection?.()}
+                    aria-label="Relay ana səhifə"
+                    className="rounded-xl flex items-center justify-center focus:outline-none hover:opacity-95 transition-opacity"
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        size={15}
-                        strokeWidth={1.75}
-                        className={isActive ? 'text-[#2563EB] shrink-0' : 'text-[#6B7280] shrink-0'}
-                      />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
-                    </span>
-                    {!collapsed && (
-                      <span
-                        className={`text-[11px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
-                          item.badgeTone === 'blue'
-                            ? 'bg-[#DBEAFE] text-[#1D4ED8]'
-                            : item.badgeTone === 'red'
-                              ? 'bg-red-100 text-red-700'
-                              : 'text-[#6B7280]'
+                    <RelayBrandEmblem size={31} />
+                  </Link>
+                </Tooltip>
+              ) : (
+                <>
+                  <Link
+                    href="/"
+                    data-testid="relay-brand-logo"
+                    onClick={() => onResetSelection?.()}
+                    className="flex items-center gap-2.5 min-w-0 group focus:outline-none"
+                  >
+                    <motion.span
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      className="inline-flex shrink-0"
+                    >
+                      <RelayBrandEmblem size={29} />
+                    </motion.span>
+                    <div className="min-w-0 leading-none">
+                      <span className="font-bold text-[16.5px] tracking-tight text-[#0F172A] block truncate">
+                        Relay
+                      </span>
+                      <span className="text-[10px] font-semibold tracking-wide uppercase text-[#64748B] block mt-0.5">
+                        BDU · AzDOC
+                      </span>
+                    </div>
+                  </Link>
+                  <Tooltip content="Sol menyunu yığ" side="right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        manualToggleRef.current = true;
+                        setCollapsed(true);
+                      }}
+                      aria-label="Menyunu yığ"
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#0F172A] transition-colors shrink-0"
+                    >
+                      <PanelLeftClose size={15} strokeWidth={1.85} />
+                    </button>
+                  </Tooltip>
+                </>
+              )}
+            </div>
+
+            <div className="p-2.5 flex flex-col gap-1 overflow-y-auto flex-1">
+              {collapsed && (
+                <Tooltip content="Sol menyunu genişləndir" side="right" className="w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      manualToggleRef.current = true;
+                      setCollapsed(false);
+                    }}
+                    aria-label="Menyunu genişləndir"
+                    className="w-full h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#0F172A] transition-colors mb-1"
+                  >
+                    <PanelLeftOpen size={15} strokeWidth={1.85} />
+                  </button>
+                </Tooltip>
+              )}
+
+              {/* Primary Upload / Scan CTA — Refined Deep BDU Slate-Blue, zero glow */}
+              <Tooltip content={collapsed ? 'Yeni sənəd yüklə və ya skan et' : undefined} side="right" className="w-full mb-2">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={onOpenUpload}
+                  data-testid="open-upload-btn"
+                  className={`w-full h-9 rounded-lg bg-[#235789] hover:bg-[#1B456D] text-white font-semibold text-[13px] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    collapsed ? 'px-0' : 'px-3'
+                  }`}
+                >
+                  <Plus size={15} strokeWidth={2.4} />
+                  {!collapsed && <span>Yüklə / Skan et</span>}
+                </motion.button>
+              </Tooltip>
+
+              {/* 5 Clean Folders with Calm Solid Slate-Blue Active Fill */}
+              <nav className="flex flex-col gap-0.5" aria-label="Qovluqlar">
+                {folderItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === 'folder' && activeFolder === item.id;
+                  return (
+                    <Tooltip
+                      key={item.id}
+                      content={collapsed ? `${item.label} (${item.count})` : undefined}
+                      side="right"
+                      className="w-full"
+                    >
+                      <Link
+                        href={item.href}
+                        prefetch
+                        onClick={() => onResetSelection?.()}
+                        data-testid={`nav-folder-${item.id}`}
+                        className={`w-full relative h-9 rounded-lg flex items-center ${
+                          collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+                        } text-[13px] transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'text-[#163A5F] font-semibold'
+                            : 'text-[#475569] hover:bg-[#ECEFF3] font-medium'
                         }`}
                       >
-                        {item.count}
-                      </span>
+                        {isActive && (
+                          <motion.span
+                            layoutId="sidebar-active-nav"
+                            transition={NAV_SPRING}
+                            className="absolute inset-0 rounded-lg bg-[#E4EBF3]"
+                          />
+                        )}
+                        <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            size={15}
+                            strokeWidth={isActive ? 2.1 : 1.8}
+                            className={isActive ? 'text-[#235789] shrink-0' : 'text-[#64748B] shrink-0'}
+                          />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
+                        </span>
+                        {collapsed && item.id === 'quarantine' && item.count > 0 && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-1.5 right-2 z-20 h-2 w-2 rounded-full bg-red-600 ring-2 ring-[#F7F8FA]"
+                          />
+                        )}
+                        {!collapsed && (
+                          <span
+                            className={`relative z-10 text-[11px] font-semibold px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 tabular-nums ${
+                              item.badgeTone === 'red'
+                                ? 'bg-red-100 text-red-700'
+                                : isActive
+                                  ? 'bg-white text-[#163A5F] shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                                  : item.badgeTone === 'blue'
+                                    ? 'bg-[#E2E8F0] text-[#334155]'
+                                    : 'text-[#64748B]'
+                            }`}
+                          >
+                            {item.count}
+                          </span>
+                        )}
+                      </Link>
+                    </Tooltip>
+                  );
+                })}
+              </nav>
+
+              {/* Management Section */}
+              <div className="mt-4 pt-3 border-t border-[#D1D5DB] flex flex-col gap-0.5">
+                {!collapsed && (
+                  <div className="px-2.5 pb-1.5 text-[10.5px] font-bold tracking-wider uppercase text-[#64748B]">
+                    İDARƏETMƏ
+                  </div>
+                )}
+                <Tooltip content={collapsed ? 'Bölmələr & SLA' : undefined} side="right" className="w-full">
+                  <Link
+                    href="/departments"
+                    prefetch
+                    data-testid="nav-sla"
+                    className={`w-full relative h-9 rounded-lg flex items-center ${
+                      collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                    } text-[13px] transition-colors whitespace-nowrap ${
+                      activeView === 'sla' || (activeView === 'folder' && activeFolder === 'all')
+                        ? 'text-[#163A5F] font-semibold'
+                        : 'text-[#475569] hover:bg-[#ECEFF3] font-medium'
+                    }`}
+                  >
+                    {(activeView === 'sla' || (activeView === 'folder' && activeFolder === 'all')) && (
+                      <motion.span
+                        layoutId="sidebar-active-nav"
+                        transition={NAV_SPRING}
+                        className="absolute inset-0 rounded-lg bg-[#E4EBF3]"
+                      />
                     )}
-                  </button>
-                );
-              })}
-            </nav>
+                    <Building2
+                      size={15}
+                      strokeWidth={activeView === 'sla' ? 2.1 : 1.8}
+                      className={`relative z-10 shrink-0 ${
+                        activeView === 'sla' || (activeView === 'folder' && activeFolder === 'all')
+                          ? 'text-[#235789]'
+                          : 'text-[#64748B]'
+                      }`}
+                    />
+                    {!collapsed && <span className="relative z-10 truncate">Bölmələr &amp; SLA</span>}
+                  </Link>
+                </Tooltip>
 
-            {/* Management Section */}
-            <div className="mt-4 pt-3 border-t border-[#E5E7EB]/80 flex flex-col gap-0.5">
-              {!collapsed && (
-                <div className="px-2.5 pb-1.5 text-[10.5px] font-semibold tracking-wider uppercase text-[#9CA3AF]">
-                  İDARƏETMƏ
-                </div>
-              )}
-              <button
-                type="button"
-                data-testid="nav-sla"
-                title="Bölmələr & SLA"
-                onClick={() => onSelectView('sla')}
-                className={`h-9 rounded-lg flex items-center ${
-                  collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-                } text-[13px] transition-colors whitespace-nowrap ${
-                  activeView === 'sla'
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
-                    : activeView === 'folder' && activeFolder === 'all'
-                      ? 'bg-[#EFF6FF]/60 text-[#1D4ED8] font-medium'
-                      : 'text-[#374151] hover:bg-[#F3F4F6]'
-                }`}
-              >
-                <Building2
-                  size={15}
-                  strokeWidth={1.75}
-                  className={
-                    activeView === 'sla' || (activeView === 'folder' && activeFolder === 'all')
-                      ? 'text-[#2563EB] shrink-0'
-                      : 'text-[#6B7280] shrink-0'
-                  }
-                />
-                {!collapsed && <span className="truncate">Bölmələr &amp; SLA</span>}
-              </button>
+                <Tooltip content={collapsed ? 'Təhlükəsizlik' : undefined} side="right" className="w-full">
+                  <Link
+                    href="/security"
+                    prefetch
+                    data-testid="nav-security"
+                    className={`w-full relative h-9 rounded-lg flex items-center ${
+                      collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                    } text-[13px] transition-colors whitespace-nowrap ${
+                      activeView === 'security'
+                        ? 'text-[#163A5F] font-semibold'
+                        : 'text-[#475569] hover:bg-[#ECEFF3] font-medium'
+                    }`}
+                  >
+                    {activeView === 'security' && (
+                      <motion.span
+                        layoutId="sidebar-active-nav"
+                        transition={NAV_SPRING}
+                        className="absolute inset-0 rounded-lg bg-[#E4EBF3]"
+                      />
+                    )}
+                    <ShieldCheck
+                      size={15}
+                      strokeWidth={activeView === 'security' ? 2.1 : 1.8}
+                      className={`relative z-10 shrink-0 ${
+                        activeView === 'security' ? 'text-[#235789]' : 'text-[#64748B]'
+                      }`}
+                    />
+                    {!collapsed && <span className="relative z-10 truncate">Təhlükəsizlik</span>}
+                  </Link>
+                </Tooltip>
 
-              <button
-                type="button"
-                data-testid="nav-security"
-                title="Təhlükəsizlik"
-                onClick={() => onSelectView('security')}
-                className={`h-9 rounded-lg flex items-center ${
-                  collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-                } text-[13px] transition-colors whitespace-nowrap ${
-                  activeView === 'security'
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
-                    : 'text-[#374151] hover:bg-[#F3F4F6]'
-                }`}
-              >
-                <ShieldCheck
-                  size={15}
-                  strokeWidth={1.75}
-                  className={
-                    activeView === 'security' ? 'text-[#2563EB] shrink-0' : 'text-[#6B7280] shrink-0'
-                  }
-                />
-                {!collapsed && <span className="truncate">Təhlükəsizlik</span>}
-              </button>
+                <Tooltip content={collapsed ? 'AzDOC Sandbox (yeni tab)' : 'Bölmələrin icra kabinetini yeni tabda aç'} side="right" className="w-full">
+                  <Link
+                    href="/azdoc-sandbox"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="nav-azdoc-sandbox"
+                    className={`w-full h-9 rounded-lg flex items-center ${
+                      collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+                    } text-[13px] font-medium text-[#475569] hover:bg-[#ECEFF3] transition-colors whitespace-nowrap`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ArrowUpRight size={15} strokeWidth={1.85} className="text-[#64748B] shrink-0" />
+                      {!collapsed && <span className="truncate">AzDOC Sandbox</span>}
+                    </span>
+                  </Link>
+                </Tooltip>
+              </div>
             </div>
           </div>
 
           {/* Bottom Settings & Clerk SSO Session Switcher */}
-          <div className="p-2.5 border-t border-[#E5E7EB] flex flex-col gap-1 relative" ref={ssoRef}>
-            <button
-              type="button"
-              data-testid="open-settings-btn"
-              title="Ayarlar"
-              onClick={onOpenSettings}
-              className={`h-9 rounded-lg flex items-center ${
-                collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-              } text-[13px] text-[#374151] hover:bg-[#F3F4F6] transition-colors whitespace-nowrap`}
-            >
-              <Settings size={15} strokeWidth={1.75} className="text-[#6B7280] shrink-0" />
-              {!collapsed && <span>Ayarlar</span>}
-            </button>
+          <div className="p-2.5 border-t border-[#D1D5DB] bg-white/80 flex flex-col gap-1 relative shrink-0" ref={ssoRef}>
+            <Tooltip content={collapsed ? 'Ayarlar' : undefined} side="right" className="w-full">
+              <button
+                type="button"
+                data-testid="open-settings-btn"
+                onClick={onOpenSettings}
+                className={`w-full h-9 rounded-lg flex items-center ${
+                  collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                } text-[13px] font-medium text-[#334155] hover:bg-[#E2E8F0]/75 transition-colors whitespace-nowrap`}
+              >
+                <Settings size={15} strokeWidth={1.85} className="text-[#64748B] shrink-0" />
+                {!collapsed && <span>Ayarlar</span>}
+              </button>
+            </Tooltip>
 
-            <button
-              type="button"
-              data-testid="clerk-sso-trigger"
-              onClick={() => setSsoMenuOpen((o) => !o)}
-              title={`${activeClerk.name} — ${activeClerk.role}`}
-              className={`h-11 rounded-lg flex items-center ${
-                collapsed ? 'justify-center px-0' : 'justify-between px-2'
-              } hover:bg-[#F3F4F6] transition-colors text-left`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="h-7 w-7 rounded-full bg-[#E5E7EB] text-[#374151] text-[11px] font-semibold flex items-center justify-center shrink-0">
-                  {activeClerk.initials}
-                </span>
-                {!collapsed && (
-                  <div className="min-w-0 leading-tight">
-                    <div className="text-[12.5px] font-semibold text-[#111827] truncate">
+            <Tooltip content={collapsed ? `${activeClerk.name} — ${activeClerk.role}` : undefined} side="right" className="w-full">
+              <button
+                type="button"
+                data-testid="clerk-sso-trigger"
+                onClick={() => setSsoMenuOpen((o) => !o)}
+                className={`w-full h-11 rounded-lg flex items-center ${
+                  collapsed ? 'justify-center px-0' : 'justify-between px-2'
+                } hover:bg-[#E2E8F0]/75 transition-colors text-left`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="h-7 w-7 rounded-full bg-[#E2E8F0] border border-[#CBD5E1] text-[#1E293B] text-[11px] font-bold flex items-center justify-center shrink-0">
+                    {activeClerk.initials}
+                  </span>
+                  {!collapsed && (
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-[12.5px] font-semibold text-[#0F172A] truncate">
+                        {activeClerk.name}
+                      </div>
+                      <div className="text-[11px] text-[#64748B] truncate">{activeClerk.role}</div>
+                    </div>
+                  )}
+                </div>
+              </button>
+            </Tooltip>
+
+            <AnimatePresence>
+              {ssoMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute bottom-14 left-2.5 w-[244px] rounded-xl bg-white border border-[#CBD5E1] shadow-[0_16px_38px_rgba(15,23,42,0.18)] p-2 z-50"
+                >
+                  <div className="px-2.5 py-2 border-b border-[#E2E8F0]">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      <ShieldCheck size={12} />
+                      <span>BDU SSO · Aktiv sessiya</span>
+                    </div>
+                    <div className="mt-2 text-[13px] font-semibold text-[#0F172A] truncate">
                       {activeClerk.name}
                     </div>
-                    <div className="text-[11px] text-[#6B7280] truncate">Ümumi Şöbə</div>
+                    <div className="text-[11px] text-[#64748B] truncate">
+                      {activeClerk.role}
+                    </div>
+                    <div className="mt-1 text-[11.5px] text-[#475569] font-mono truncate">
+                      {activeClerk.email}
+                    </div>
                   </div>
-                )}
-              </div>
-              {!collapsed && <ChevronsUpDown size={13} className="text-[#9CA3AF] shrink-0" />}
-            </button>
-
-            {/* Clerk SSO Session Popover (matches mockups/02_inbox_pii_masked.png) */}
-            {ssoMenuOpen && (
-              <div className="absolute bottom-14 left-2.5 w-[240px] rounded-xl bg-white border border-[#E5E7EB] shadow-xl p-2 z-50">
-                <div className="px-2.5 py-2 border-b border-[#F3F4F6]">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                    <ShieldCheck size={12} />
-                    <span>BDU SSO · Aktiv sessiya</span>
+                  <div className="pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSsoMenuOpen(false);
+                        setSessionLocked(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors"
+                    >
+                      <LogOut size={14} />
+                      <span>Sessiyanı kilidlə / Çıxış</span>
+                    </button>
                   </div>
-                  <div className="mt-1.5 text-[12px] text-[#4B5563] font-mono truncate">
-                    {activeClerk.email}
-                  </div>
-                </div>
-                <div className="py-1.5 flex flex-col gap-0.5">
-                  {BDU_CLERKS.map((clerk) => {
-                    const selected = clerk.name === activeClerk.name;
-                    return (
-                      <button
-                        key={clerk.email}
-                        type="button"
-                        onClick={() => {
-                          onSwitchClerk(clerk);
-                          setSsoMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition-colors ${
-                          selected ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'hover:bg-[#F9FAFB] text-[#111827]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-semibold truncate">{clerk.name}</div>
-                          <div className="text-[11px] text-[#6B7280] truncate">{clerk.role}</div>
-                        </div>
-                        {selected && <Check size={14} className="text-[#2563EB] shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="pt-1.5 border-t border-[#F3F4F6]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSsoMenuOpen(false);
-                      setSessionLocked(true);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors"
-                  >
-                    <LogOut size={14} />
-                    <span>Sessiyanı kilidlə / Çıxış</span>
-                  </button>
-                  <p className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] text-[#9CA3AF] leading-snug">
-                    Yeni hesablar yalnız BDU İT SSO ilə yaradılır
-                  </p>
-                </div>
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </aside>
 
         {/* Main Active Content Pane */}
         <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">{children}</main>
-      </div>
 
-      {/* BDU SSO Lock Overlay (ONLY when clerk manually clicks Sessiyanı kilidlə) */}
-      {sessionLocked && (
-        <div
-          data-modal-open="true"
-          role="dialog"
-          aria-modal="true"
-          aria-label="BDU SSO Sessiyası Kilidlənib"
-          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-md flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl p-6 text-center">
-            <div className="mx-auto h-11 w-11 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center mb-3">
-              <Lock size={20} strokeWidth={1.8} />
-            </div>
-            <h2 className="text-[16px] font-semibold text-[#111827]">BDU SSO Sessiyası Kilidlənib</h2>
-            <p className="mt-1 text-[13px] text-[#6B7280]">
-              Davam etmək üçün rəsmi <span className="font-mono text-[#374151]">@bsu.edu.az</span> kargüzar hesabınızı seçin.
-            </p>
-            <div className="mt-4 flex flex-col gap-2">
-              {BDU_CLERKS.map((clerk) => (
-                <button
-                  key={clerk.email}
-                  type="button"
-                  onClick={() => {
-                    onSwitchClerk(clerk);
-                    setSessionLocked(false);
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] hover:border-[#2563EB] hover:bg-[#EFF6FF]/60 flex items-center justify-between text-left transition-colors"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="h-8 w-8 rounded-full bg-[#EFF6FF] text-[#1D4ED8] text-[12px] font-semibold flex items-center justify-center">
-                      {clerk.initials}
-                    </span>
-                    <div>
-                      <div className="text-[13px] font-semibold text-[#111827]">{clerk.name}</div>
-                      <div className="text-[11.5px] text-[#6B7280] font-mono">{clerk.email}</div>
-                    </div>
-                  </div>
-                  <span className="text-[12px] font-medium text-[#2563EB]">Daxil ol</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+        {/* BDU SSO Lock Overlay */}
+        <AnimatePresence>
+          {sessionLocked && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              data-modal-open="true"
+              role="dialog"
+              aria-modal="true"
+              aria-label="BDU SSO Sessiyası Kilidlənib"
+              className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-md flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="w-full max-w-sm rounded-2xl bg-white border border-[#CBD5E1] shadow-2xl p-6 text-center"
+              >
+                <div className="mx-auto h-11 w-11 rounded-xl bg-blue-50 border border-blue-200 text-[#2563EB] flex items-center justify-center mb-3">
+                  <Lock size={20} strokeWidth={1.85} />
+                </div>
+                <h2 className="text-[16px] font-semibold text-[#0F172A]">BDU SSO Sessiyası Kilidlənib</h2>
+                <p className="mt-1 text-[13px] text-[#475569]">
+                  Davam etmək üçün rəsmi <span className="font-mono text-[#0F172A]">@bsu.edu.az</span> hesabınızla sessiyanı açın.
+                </p>
+                <div className="mt-4 flex flex-col gap-2">
+                  {BDU_CLERKS.map((clerk) => (
+                    <button
+                      key={clerk.email}
+                      type="button"
+                      onClick={() => {
+                        onSwitchClerk(clerk);
+                        setSessionLocked(false);
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] hover:border-[#2563EB] hover:bg-[#EFF6FF]/60 flex items-center justify-between text-left transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-8 w-8 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[12px] font-bold flex items-center justify-center">
+                          {clerk.initials}
+                        </span>
+                        <div>
+                          <div className="text-[13px] font-semibold text-[#0F172A]">{clerk.name}</div>
+                          <div className="text-[11.5px] text-[#64748B] font-mono">{clerk.email}</div>
+                        </div>
+                      </div>
+                      <span className="text-[12px] font-semibold text-[#2563EB]">Daxil ol</span>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 }

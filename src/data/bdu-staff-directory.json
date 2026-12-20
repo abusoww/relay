@@ -1,0 +1,3034 @@
+{
+  "meta": {
+    "source_xlsx": "Şəxslərin şöbələri.xlsx",
+    "staff_count": 306,
+    "subdept_count": 170,
+    "qnv_files_scanned": 90,
+    "qnv_joined_to_department": 90,
+    "qnv_unit_distribution": {
+      "unit-hr": 90
+    }
+  },
+  "staff": [
+    {
+      "full_name": "Arif Sadıxov",
+      "norm_name": "arif sadıxov",
+      "norm_rev_name": "sadıxov arif",
+      "raw_dept_az": "Psixoloji yardım sektoru",
+      "unit_id": "unit-psixoloji"
+    },
+    {
+      "full_name": "Ləman Əliyeva",
+      "norm_name": "ləman əliyeva",
+      "norm_rev_name": "əliyeva ləman",
+      "raw_dept_az": "Sənədlər və müraciətlərlə iş şöbəsi",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Mehriban Məmmədova",
+      "norm_name": "mehriban məmmədova",
+      "norm_rev_name": "məmmədova mehriban",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Gülər Fərəcullayeva",
+      "norm_name": "gülər fərəcullayeva",
+      "norm_rev_name": "fərəcullayeva gülər",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Dürxanım Mirzəyeva",
+      "norm_name": "dürxanım mirzəyeva",
+      "norm_rev_name": "mirzəyeva dürxanım",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Səmra Əhmədli",
+      "norm_name": "səmra əhmədli",
+      "norm_rev_name": "əhmədli səmra",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "İsmayıl Səfərov",
+      "norm_name": "ismayıl səfərov",
+      "norm_rev_name": "səfərov ismayıl",
+      "raw_dept_az": "Müraciətlərlə iş sektoru",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Xalidə Aynulova",
+      "norm_name": "xalidə aynulova",
+      "norm_rev_name": "aynulova xalidə",
+      "raw_dept_az": "Arxiv (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Məhlüqə Əfəndiyeva",
+      "norm_name": "məhlüqə əfəndiyeva",
+      "norm_rev_name": "əfəndiyeva məhlüqə",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Sevinc Əliyeva",
+      "norm_name": "sevinc əliyeva",
+      "norm_rev_name": "əliyeva sevinc",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Tamilla Çələbiyeva",
+      "norm_name": "tamilla çələbiyeva",
+      "norm_rev_name": "çələbiyeva tamilla",
+      "raw_dept_az": "Hüquq sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Nərgiz Abbas",
+      "norm_name": "nərgiz abbas",
+      "norm_rev_name": "abbas nərgiz",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Fərhad Aydınlı",
+      "norm_name": "fərhad aydınlı",
+      "norm_rev_name": "aydınlı fərhad",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Fuad Hüseynzadə",
+      "norm_name": "fuad hüseynzadə",
+      "norm_rev_name": "hüseynzadə fuad",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Vüsal İsmayılov",
+      "norm_name": "vüsal ismayılov",
+      "norm_rev_name": "ismayılov vüsal",
+      "raw_dept_az": "Tədrisin idarə edilməsi sektoru",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Xəyalə Qarayeva",
+      "norm_name": "xəyalə qarayeva",
+      "norm_rev_name": "qarayeva xəyalə",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Aytac Şirəliyeva",
+      "norm_name": "aytac şirəliyeva",
+      "norm_rev_name": "şirəliyeva aytac",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Naibə Rzayeva",
+      "norm_name": "naibə rzayeva",
+      "norm_rev_name": "rzayeva naibə",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Mais Süleymanov",
+      "norm_name": "mais süleymanov",
+      "norm_rev_name": "süleymanov mais",
+      "raw_dept_az": "Fizika Problemləri Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Mirnamik Bəşirov",
+      "norm_name": "mirnamik bəşirov",
+      "norm_rev_name": "bəşirov mirnamik",
+      "raw_dept_az": "Doktorantura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Roza Əhmədova",
+      "norm_name": "roza əhmədova",
+      "norm_rev_name": "əhmədova roza",
+      "raw_dept_az": "Əməliyyat sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Faiq Nəsbullayev",
+      "norm_name": "faiq nəsbullayev",
+      "norm_rev_name": "nəsbullayev faiq",
+      "raw_dept_az": "Kommunal və kommunikasiya x…",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Talıb Talıbov",
+      "norm_name": "talıb talıbov",
+      "norm_rev_name": "talıbov talıb",
+      "raw_dept_az": "Nəqliyyat xidmətləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Tofiq Abdullayev",
+      "norm_name": "tofiq abdullayev",
+      "norm_rev_name": "abdullayev tofiq",
+      "raw_dept_az": "Əməyin mühafizəsi və təhlükəsizlik texnikası şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Afət Məmmədova",
+      "norm_name": "afət məmmədova",
+      "norm_rev_name": "məmmədova afət",
+      "raw_dept_az": "Biologiya fakültəsi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Səbinə Ömərova",
+      "norm_name": "səbinə ömərova",
+      "norm_rev_name": "ömərova səbinə",
+      "raw_dept_az": "Sabah mərkəzi",
+      "unit_id": "unit-sabah"
+    },
+    {
+      "full_name": "Kamilə Əliyeva",
+      "norm_name": "kamilə əliyeva",
+      "norm_rev_name": "əliyeva kamilə",
+      "raw_dept_az": "Sosial və pedaqoji psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Vüsal Məmmədov",
+      "norm_name": "vüsal məmmədov",
+      "norm_rev_name": "məmmədov vüsal",
+      "raw_dept_az": "Fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Şəhla Hacıyeva",
+      "norm_name": "şəhla hacıyeva",
+      "norm_rev_name": "hacıyeva şəhla",
+      "raw_dept_az": "Fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Məhəmməd Məhərrəmov",
+      "norm_name": "məhəmməd məhərrəmov",
+      "norm_rev_name": "məhərrəmov məhəmməd",
+      "raw_dept_az": "Fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Məmməd Rəcəbov",
+      "norm_name": "məmməd rəcəbov",
+      "norm_rev_name": "rəcəbov məmməd",
+      "raw_dept_az": "Nəzəri fizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Rəhim Rəhimov",
+      "norm_name": "rəhim rəhimov",
+      "norm_rev_name": "rəhimov rəhim",
+      "raw_dept_az": "Ümumi fizika və fizikanın tədrisi metodikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Rəna Qasımova",
+      "norm_name": "rəna qasımova",
+      "norm_rev_name": "qasımova rəna",
+      "raw_dept_az": "Optika və molekulyar fizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Kəmalə Alişeva",
+      "norm_name": "kəmalə alişeva",
+      "norm_rev_name": "alişeva kəmalə",
+      "raw_dept_az": "Astrofizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Kəmalə Alişeva",
+      "norm_name": "kəmalə alişeva",
+      "norm_rev_name": "alişeva kəmalə",
+      "raw_dept_az": "Bakı Dövlət Universitetinin nəznində Antiplagiat komissiyası",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Əhməd Abdinov",
+      "norm_name": "əhməd abdinov",
+      "norm_rev_name": "abdinov əhməd",
+      "raw_dept_az": "Fiziki elektronika kafedrası",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Vaqif Salmanov",
+      "norm_name": "vaqif salmanov",
+      "norm_rev_name": "salmanov vaqif",
+      "raw_dept_az": "Yarımkeçiricilər fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Mehdi Mahmudov",
+      "norm_name": "mehdi mahmudov",
+      "norm_rev_name": "mahmudov mehdi",
+      "raw_dept_az": "Bərk cisimlər fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Mamoy Mansurov",
+      "norm_name": "mamoy mansurov",
+      "norm_rev_name": "mansurov mamoy",
+      "raw_dept_az": "Geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Ruslan Şamiyev",
+      "norm_name": "ruslan şamiyev",
+      "norm_rev_name": "şamiyev ruslan",
+      "raw_dept_az": "Əməyin mühafizəsi və təhlükəsizlik texnikası şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Şakir Balammədov",
+      "norm_name": "şakir balammədov",
+      "norm_rev_name": "balammədov şakir",
+      "raw_dept_az": "Geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "İlqar Quliyev",
+      "norm_name": "ilqar quliyev",
+      "norm_rev_name": "quliyev ilqar",
+      "raw_dept_az": "Geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Nazim İmamverdiyev",
+      "norm_name": "nazim imamverdiyev",
+      "norm_rev_name": "imamverdiyev nazim",
+      "raw_dept_az": "Ümumi və tarixi geologiya kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Bahadır Qələndərov",
+      "norm_name": "bahadır qələndərov",
+      "norm_rev_name": "qələndərov bahadır",
+      "raw_dept_az": "Hidrogeologiya və mühəndis geologiyası kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Vasif Babazadə",
+      "norm_name": "vasif babazadə",
+      "norm_rev_name": "babazadə vasif",
+      "raw_dept_az": "Faydalı qazıntılar kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Əvəz Məmmədov",
+      "norm_name": "əvəz məmmədov",
+      "norm_rev_name": "məmmədov əvəz",
+      "raw_dept_az": "Seysmologiya və yer təkinin fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Fuad Kərimli",
+      "norm_name": "fuad kərimli",
+      "norm_rev_name": "kərimli fuad",
+      "raw_dept_az": "Kimya fakültəsi",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Natəvan Mahmudova",
+      "norm_name": "natəvan mahmudova",
+      "norm_rev_name": "mahmudova natəvan",
+      "raw_dept_az": "Kimya fakültəsi",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Fərid Nağıyev",
+      "norm_name": "fərid nağıyev",
+      "norm_rev_name": "nağıyev fərid",
+      "raw_dept_az": "Elmi fəaliyyətin təşkili və innovasiyalar mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Taleh Qəhrəmanov",
+      "norm_name": "taleh qəhrəmanov",
+      "norm_rev_name": "qəhrəmanov taleh",
+      "raw_dept_az": "Kimya fakültəsi",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Abel Məhərrəmov",
+      "norm_name": "abel məhərrəmov",
+      "norm_rev_name": "məhərrəmov abel",
+      "raw_dept_az": "Üzvi kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Abel Məhərrəmov",
+      "norm_name": "abel məhərrəmov",
+      "norm_rev_name": "məhərrəmov abel",
+      "raw_dept_az": "Zərif üzvi sintez elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "İbrahim Məmmədov",
+      "norm_name": "ibrahim məmmədov",
+      "norm_rev_name": "məmmədov ibrahim",
+      "raw_dept_az": "Neft kimyası və kimya texnologiyası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Musa Bayramov",
+      "norm_name": "musa bayramov",
+      "norm_rev_name": "bayramov musa",
+      "raw_dept_az": "Alkenilfenollar kimyası elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Eldar Əhmədov",
+      "norm_name": "eldar əhmədov",
+      "norm_rev_name": "əhmədov eldar",
+      "raw_dept_az": "Fiziki və kolloid kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Famil Çıraqov",
+      "norm_name": "famil çıraqov",
+      "norm_rev_name": "çıraqov famil",
+      "raw_dept_az": "Analitik kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Rasim Əlosmanov",
+      "norm_name": "rasim əlosmanov",
+      "norm_rev_name": "əlosmanov rasim",
+      "raw_dept_az": "Yüksək molekullu birləşmələr kimyası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Ələkbər Əliyev",
+      "norm_name": "ələkbər əliyev",
+      "norm_rev_name": "əliyev ələkbər",
+      "raw_dept_az": "Tətbiqi riyaziyyat və kibernetika fakültəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Yusif Məmmədov",
+      "norm_name": "yusif məmmədov",
+      "norm_rev_name": "məmmədov yusif",
+      "raw_dept_az": "Riyazi fizika tənlikləri kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Rövşən Əliyev",
+      "norm_name": "rövşən əliyev",
+      "norm_rev_name": "əliyev rövşən",
+      "raw_dept_az": "Əməliyyatlar tədqiqi və ehtimal nəzəriyyəsi kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Fərhad Mirzəyev",
+      "norm_name": "fərhad mirzəyev",
+      "norm_rev_name": "mirzəyev fərhad",
+      "raw_dept_az": "İqtisadi kibernetika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Mübariz Xəlilov",
+      "norm_name": "mübariz xəlilov",
+      "norm_rev_name": "xəlilov mübariz",
+      "raw_dept_az": "İnformatika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Raisa İsrafilova",
+      "norm_name": "raisa israfilova",
+      "norm_rev_name": "israfilova raisa",
+      "raw_dept_az": "Tətbiqi riyaziyyat fakültəsinin nəzdində tədris laboratoriyası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Laçın Abışlı",
+      "norm_name": "laçın abışlı",
+      "norm_rev_name": "abışlı laçın",
+      "raw_dept_az": "Beynəlxalq münasibətlər və iqtisadiyyat fakültəsi",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "İkram Cəbrayılov",
+      "norm_name": "ikram cəbrayılov",
+      "norm_rev_name": "cəbrayılov ikram",
+      "raw_dept_az": "Beynəlxalq münasibətlər və iqtisadiyyat fakültəsi",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Kərəm Məmmədov",
+      "norm_name": "kərəm məmmədov",
+      "norm_rev_name": "məmmədov kərəm",
+      "raw_dept_az": "Beynəlxalq münasibətlər kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Hicran Hüseynova",
+      "norm_name": "hicran hüseynova",
+      "norm_rev_name": "hüseynova hicran",
+      "raw_dept_az": "Diplomatiya və müasir inteqrasiya prosesləri kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Vahid Abbasov",
+      "norm_name": "vahid abbasov",
+      "norm_rev_name": "abbasov vahid",
+      "raw_dept_az": "İqtisadiyyat kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Kamran Eyyubov",
+      "norm_name": "kamran eyyubov",
+      "norm_rev_name": "eyyubov kamran",
+      "raw_dept_az": "Maliyyə və menecment kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Əli Əhmədov",
+      "norm_name": "əli əhmədov",
+      "norm_rev_name": "əhmədov əli",
+      "raw_dept_az": "Politologiya və sosiologiya kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Elşər Orucov",
+      "norm_name": "elşər orucov",
+      "norm_rev_name": "orucov elşər",
+      "raw_dept_az": "Riyazi iqtisadiyyat kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Elçin Məmmədov",
+      "norm_name": "elçin məmmədov",
+      "norm_rev_name": "məmmədov elçin",
+      "raw_dept_az": "Filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Ülviyyə Hüseynova",
+      "norm_name": "ülviyyə hüseynova",
+      "norm_rev_name": "hüseynova ülviyyə",
+      "raw_dept_az": "Filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Mehriban Əlizadə",
+      "norm_name": "mehriban əlizadə",
+      "norm_rev_name": "əlizadə mehriban",
+      "raw_dept_az": "Filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Anar Fərəcov",
+      "norm_name": "anar fərəcov",
+      "norm_rev_name": "fərəcov anar",
+      "raw_dept_az": "Filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Nizami Cəfərov",
+      "norm_name": "nizami cəfərov",
+      "norm_rev_name": "cəfərov nizami",
+      "raw_dept_az": "Ümumi dilçilik kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "İlhamə Hacıyeva",
+      "norm_name": "ilhamə hacıyeva",
+      "norm_rev_name": "hacıyeva ilhamə",
+      "raw_dept_az": "Azərbaycan dili və nitq mədəniyyəti kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Nərgiz Paşayeva",
+      "norm_name": "nərgiz paşayeva",
+      "norm_rev_name": "paşayeva nərgiz",
+      "raw_dept_az": "Azərbaycan ədəbiyyatı tarixi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Almarə Nəbiyeva",
+      "norm_name": "almarə nəbiyeva",
+      "norm_rev_name": "nəbiyeva almarə",
+      "raw_dept_az": "Dədə qorqud elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Nəzakət Hüseynova",
+      "norm_name": "nəzakət hüseynova",
+      "norm_rev_name": "hüseynova nəzakət",
+      "raw_dept_az": "Azərbaycan mühacirət ədəbiyyatı və bədii tərcümə elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Səhər Orucova",
+      "norm_name": "səhər orucova",
+      "norm_rev_name": "orucova səhər",
+      "raw_dept_az": "Azərbaycan şifahi xalq ədəbiyyatı kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Ədibə Paşayeva",
+      "norm_name": "ədibə paşayeva",
+      "norm_rev_name": "paşayeva ədibə",
+      "raw_dept_az": "Rus ədəbiyyatı tarixi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Cəlil Nağıyev",
+      "norm_name": "cəlil nağıyev",
+      "norm_rev_name": "nağıyev cəlil",
+      "raw_dept_az": "Dünya ədəbiyyatı kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Tahir Əliyev",
+      "norm_name": "tahir əliyev",
+      "norm_rev_name": "əliyev tahir",
+      "raw_dept_az": "Rus dili kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Bəylər Hacıyev",
+      "norm_name": "bəylər hacıyev",
+      "norm_rev_name": "hacıyev bəylər",
+      "raw_dept_az": "İngilis dili (humanitar fakültələr üzrə) kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Abbas Abbasov",
+      "norm_name": "abbas abbasov",
+      "norm_rev_name": "abbasov abbas",
+      "raw_dept_az": "İngilis dili (təbiət fakültələri üzrə) kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Elmira Fərəcullayeva",
+      "norm_name": "elmira fərəcullayeva",
+      "norm_rev_name": "fərəcullayeva elmira",
+      "raw_dept_az": "Alman və fransız dilləri kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Nəsib Şükürov",
+      "norm_name": "nəsib şükürov",
+      "norm_rev_name": "şükürov nəsib",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Ələmdar Bayramov",
+      "norm_name": "ələmdar bayramov",
+      "norm_rev_name": "bayramov ələmdar",
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Zahidə Rzayeva",
+      "norm_name": "zahidə rzayeva",
+      "norm_rev_name": "rzayeva zahidə",
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Daşqın Məhəmmədli",
+      "norm_name": "daşqın məhəmmədli",
+      "norm_rev_name": "məhəmmədli daşqın",
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Elçin Əhmədov",
+      "norm_name": "elçin əhmədov",
+      "norm_rev_name": "əhmədov elçin",
+      "raw_dept_az": "Kitabxanaşünaslıq kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Nadir İsmayılov",
+      "norm_name": "nadir ismayılov",
+      "norm_rev_name": "ismayılov nadir",
+      "raw_dept_az": "Sənəd menecmenti kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Knyaz Aslan",
+      "norm_name": "knyaz aslan",
+      "norm_rev_name": "aslan knyaz",
+      "raw_dept_az": "Redaksiya - nəşriyyat işi kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Sevda Xələfova",
+      "norm_name": "sevda xələfova",
+      "norm_rev_name": "xələfova sevda",
+      "raw_dept_az": "Kitabxana-informasiya resurslarının idarə edilməsi kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Aydan Xəndan",
+      "norm_name": "aydan xəndan",
+      "norm_rev_name": "xəndan aydan",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Tərlan Məlikov",
+      "norm_name": "tərlan məlikov",
+      "norm_rev_name": "məlikov tərlan",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Nigar İsmayılzadə",
+      "norm_name": "nigar ismayılzadə",
+      "norm_rev_name": "ismayılzadə nigar",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Vüqar Qaradağlı",
+      "norm_name": "vüqar qaradağlı",
+      "norm_rev_name": "qaradağlı vüqar",
+      "raw_dept_az": "Ərəb filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Mehdi Kazımov",
+      "norm_name": "mehdi kazımov",
+      "norm_rev_name": "kazımov mehdi",
+      "raw_dept_az": "İran filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Rüfət Rüstəmov",
+      "norm_name": "rüfət rüstəmov",
+      "norm_rev_name": "rüstəmov rüfət",
+      "raw_dept_az": "Türk filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Oqtay Cəlilbəyli",
+      "norm_name": "oqtay cəlilbəyli",
+      "norm_rev_name": "cəlilbəyli oqtay",
+      "raw_dept_az": "Uzaq şərq dilləri və ədəbiyyatı kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Rövşən Cavadov",
+      "norm_name": "rövşən cavadov",
+      "norm_rev_name": "cavadov rövşən",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Nəzakət Kərimova",
+      "norm_name": "nəzakət kərimova",
+      "norm_rev_name": "kərimova nəzakət",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Kəmalə Nəcəfova",
+      "norm_name": "kəmalə nəcəfova",
+      "norm_rev_name": "nəcəfova kəmalə",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Elnur Əbilov",
+      "norm_name": "elnur əbilov",
+      "norm_rev_name": "əbilov elnur",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Əsməd Muxtarova",
+      "norm_name": "əsməd muxtarova",
+      "norm_rev_name": "muxtarova əsməd",
+      "raw_dept_az": "Türk xalqları tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "İradə Hüseynova",
+      "norm_name": "iradə hüseynova",
+      "norm_rev_name": "hüseynova iradə",
+      "raw_dept_az": "Qafqaz xalqları tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Abutalıb Cəlilov",
+      "norm_name": "abutalıb cəlilov",
+      "norm_rev_name": "cəlilov abutalıb",
+      "raw_dept_az": "Slavyan ölkələri tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Mehman Abdullayev",
+      "norm_name": "mehman abdullayev",
+      "norm_rev_name": "abdullayev mehman",
+      "raw_dept_az": "Azərbaycan tarixi (təbiət fakültələri üzrə) kafedrası",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Şəhriyar Fərəcov",
+      "norm_name": "şəhriyar fərəcov",
+      "norm_rev_name": "fərəcov şəhriyar",
+      "raw_dept_az": "Bakı Dövlət Universitetinin mətbəəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Günel Orucəliyeva",
+      "norm_name": "günel orucəliyeva",
+      "norm_rev_name": "orucəliyeva günel",
+      "raw_dept_az": "BDU-nun Tarixi Muzeyi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "full_name": "Yasəmən Qasımlı",
+      "norm_name": "yasəmən qasımlı",
+      "norm_rev_name": "qasımlı yasəmən",
+      "raw_dept_az": "Bakı Dövlət Universitetinin nəzn…",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Dilarə Cəlilova",
+      "norm_name": "dilarə cəlilova",
+      "norm_rev_name": "cəlilova dilarə",
+      "raw_dept_az": "Sənədlər və müraciətlərlə iş şöbəsi",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Könül Qasımova",
+      "norm_name": "könül qasımova",
+      "norm_rev_name": "qasımova könül",
+      "raw_dept_az": "Rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "Gülnar İbadova",
+      "norm_name": "gülnar ibadova",
+      "norm_rev_name": "ibadova gülnar",
+      "raw_dept_az": "Rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "Cəmilə Əlizadə",
+      "norm_name": "cəmilə əlizadə",
+      "norm_rev_name": "əlizadə cəmilə",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Sadiq Nağızadə",
+      "norm_name": "sadiq nağızadə",
+      "norm_rev_name": "nağızadə sadiq",
+      "raw_dept_az": "Beynəlxalq münasibətlər və iqtisadiyyat fakültəsi",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Sevinc Əkbərzadə",
+      "norm_name": "sevinc əkbərzadə",
+      "norm_rev_name": "əkbərzadə sevinc",
+      "raw_dept_az": "Psixoloji yardım sektoru",
+      "unit_id": "unit-psixoloji"
+    },
+    {
+      "full_name": "Qüdrət Allahverdiyev",
+      "norm_name": "qüdrət allahverdiyev",
+      "norm_rev_name": "allahverdiyev qüdrət",
+      "raw_dept_az": "Mühasibat uçotu və hesabatı şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Rəna Qafarlı",
+      "norm_name": "rəna qafarlı",
+      "norm_rev_name": "qafarlı rəna",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Zəminə Humayzadə",
+      "norm_name": "zəminə humayzadə",
+      "norm_rev_name": "humayzadə zəminə",
+      "raw_dept_az": "Maddi-texniki təchizat şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Gülnar Əliyeva",
+      "norm_name": "gülnar əliyeva",
+      "norm_rev_name": "əliyeva gülnar",
+      "raw_dept_az": "Təmir-tikinti işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Kəmalə Əsədova",
+      "norm_name": "kəmalə əsədova",
+      "norm_rev_name": "əsədova kəmalə",
+      "raw_dept_az": "Biologiya fakültəsi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Nərgiz Məmmədova",
+      "norm_name": "nərgiz məmmədova",
+      "norm_rev_name": "məmmədova nərgiz",
+      "raw_dept_az": "Coğrafiya fakültəsi",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Nuranə Heydərova",
+      "norm_name": "nuranə heydərova",
+      "norm_rev_name": "heydərova nuranə",
+      "raw_dept_az": "Coğrafiya fakültəsi",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Aydın İbrahimov",
+      "norm_name": "aydın ibrahimov",
+      "norm_rev_name": "ibrahimov aydın",
+      "raw_dept_az": "Xarici ölkələrin iqtisadi-siyasi coğrafiyası və turizm kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Elnarə Quliyeva",
+      "norm_name": "elnarə quliyeva",
+      "norm_rev_name": "quliyeva elnarə",
+      "raw_dept_az": "Ekologiya və torpaqşünaslıq fakültəsi",
+      "unit_id": "fac-ekologiya"
+    },
+    {
+      "full_name": "Məhlüqə Yusifova",
+      "norm_name": "məhlüqə yusifova",
+      "norm_rev_name": "yusifova məhlüqə",
+      "raw_dept_az": "Coğrafi ekologiya kafedrası",
+      "unit_id": "fac-ekologiya"
+    },
+    {
+      "full_name": "Kərim Rəhimov",
+      "norm_name": "kərim rəhimov",
+      "norm_rev_name": "rəhimov kərim",
+      "raw_dept_az": "Kristalloqrafiya, mineralogiya və geokimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Leyla Hüseynli",
+      "norm_name": "leyla hüseynli",
+      "norm_rev_name": "hüseynli leyla",
+      "raw_dept_az": "Kimya fakültəsi",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Vaqif İbrahimov",
+      "norm_name": "vaqif ibrahimov",
+      "norm_rev_name": "ibrahimov vaqif",
+      "raw_dept_az": "Hesablama riyaziyyatı kafedrası",
+      "unit_id": "fac-mr"
+    },
+    {
+      "full_name": "Rəna Məmmədova",
+      "norm_name": "rəna məmmədova",
+      "norm_rev_name": "məmmədova rəna",
+      "raw_dept_az": "Tətbiqi riyaziyyat və kibernetika fakültəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Sevinc Vəliyeva",
+      "norm_name": "sevinc vəliyeva",
+      "norm_rev_name": "vəliyeva sevinc",
+      "raw_dept_az": "Tətbiqi riyaziyyat fakültəsinin nəzdində tədris laboratoriyası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Fərid Babayev",
+      "norm_name": "fərid babayev",
+      "norm_rev_name": "babayev fərid",
+      "raw_dept_az": "Dünya iqtisadiyyatı kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Samirət Məmmədova",
+      "norm_name": "samirət məmmədova",
+      "norm_rev_name": "məmmədova samirət",
+      "raw_dept_az": "Filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Tofiq Hacıyev",
+      "norm_name": "tofiq hacıyev",
+      "norm_rev_name": "hacıyev tofiq",
+      "raw_dept_az": "Azərbaycan dilçiliyi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Mətanət Abdullayeva",
+      "norm_name": "mətanət abdullayeva",
+      "norm_rev_name": "abdullayeva mətanət",
+      "raw_dept_az": "Azərbaycan dili və ədəbiyyatının tədrisi metodikası kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Zaur Əliyev",
+      "norm_name": "zaur əliyev",
+      "norm_rev_name": "əliyev zaur",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "İlkanə Məmmədova",
+      "norm_name": "ilkanə məmmədova",
+      "norm_rev_name": "məmmədova ilkanə",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Xalidə Cavadova",
+      "norm_name": "xalidə cavadova",
+      "norm_rev_name": "cavadova xalidə",
+      "raw_dept_az": "Jurnalistika fakültəsi",
+      "unit_id": "fac-jurnalistika"
+    },
+    {
+      "full_name": "Elmira Həsənova",
+      "norm_name": "elmira həsənova",
+      "norm_rev_name": "həsənova elmira",
+      "raw_dept_az": "Jurnalistika fakültəsi",
+      "unit_id": "fac-jurnalistika"
+    },
+    {
+      "full_name": "Qulu Məhərrəmli",
+      "norm_name": "qulu məhərrəmli",
+      "norm_rev_name": "məhərrəmli qulu",
+      "raw_dept_az": "Multimedia və elektron kommunikasiya kafedrası",
+      "unit_id": "fac-jurnalistika"
+    },
+    {
+      "full_name": "Şölə Əfəndiyeva",
+      "norm_name": "şölə əfəndiyeva",
+      "norm_rev_name": "əfəndiyeva şölə",
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Bikəxanım Mehdiyeva",
+      "norm_name": "bikəxanım mehdiyeva",
+      "norm_rev_name": "mehdiyeva bikəxanım",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Nüşabə Abbasova",
+      "norm_name": "nüşabə abbasova",
+      "norm_rev_name": "abbasova nüşabə",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Əsmər Əsgərli",
+      "norm_name": "əsmər əsgərli",
+      "norm_rev_name": "əsgərli əsmər",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Xavər Quliyeva",
+      "norm_name": "xavər quliyeva",
+      "norm_rev_name": "quliyeva xavər",
+      "raw_dept_az": "Geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Vüqar Şahinzadə",
+      "norm_name": "vüqar şahinzadə",
+      "norm_rev_name": "şahinzadə vüqar",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Rəna Adilova",
+      "norm_name": "rəna adilova",
+      "norm_rev_name": "adilova rəna",
+      "raw_dept_az": "Hərbi səfərbərlik şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Aynur Musayeva",
+      "norm_name": "aynur musayeva",
+      "norm_rev_name": "musayeva aynur",
+      "raw_dept_az": "Təmir-tikinti işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Dilarə Piriyeva",
+      "norm_name": "dilarə piriyeva",
+      "norm_rev_name": "piriyeva dilarə",
+      "raw_dept_az": "Elmi-təşkilati şöbə",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Xatirə Mehtiyeva",
+      "norm_name": "xatirə mehtiyeva",
+      "norm_rev_name": "mehtiyeva xatirə",
+      "raw_dept_az": "Tədqiqat və innovasiyalar sektoru",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Həbib Əlizadə",
+      "norm_name": "həbib əlizadə",
+      "norm_rev_name": "əlizadə həbib",
+      "raw_dept_az": "Xüsusi şöbə",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Lalə Kərimova",
+      "norm_name": "lalə kərimova",
+      "norm_rev_name": "kərimova lalə",
+      "raw_dept_az": "Beynəlxalq əlaqələr şöbəsi",
+      "unit_id": "unit-beynelxalq"
+    },
+    {
+      "full_name": "Hökümə Bayramova",
+      "norm_name": "hökümə bayramova",
+      "norm_rev_name": "bayramova hökümə",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Əsgər Zeynalabdinov",
+      "norm_name": "əsgər zeynalabdinov",
+      "norm_rev_name": "zeynalabdinov əsgər",
+      "raw_dept_az": "Beynəlxalq əlaqələr şöbəsi",
+      "unit_id": "unit-beynelxalq"
+    },
+    {
+      "full_name": "Rəqsanə Vəliyeva",
+      "norm_name": "rəqsanə vəliyeva",
+      "norm_rev_name": "vəliyeva rəqsanə",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Nigar Məmmədova",
+      "norm_name": "nigar məmmədova",
+      "norm_rev_name": "məmmədova nigar",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Hikmət Axundov",
+      "norm_name": "hikmət axundov",
+      "norm_rev_name": "axundov hikmət",
+      "raw_dept_az": "Tətbiqi Riyaziyyat Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Nərgiz Səfərova",
+      "norm_name": "nərgiz səfərova",
+      "norm_rev_name": "səfərova nərgiz",
+      "raw_dept_az": "Tətbiqi Riyaziyyat Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Aytən Hüseynova",
+      "norm_name": "aytən hüseynova",
+      "norm_rev_name": "hüseynova aytən",
+      "raw_dept_az": "Tətbiqi Riyaziyyat Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Mütəllim Mütəllimov",
+      "norm_name": "mütəllim mütəllimov",
+      "norm_rev_name": "mütəllimov mütəllim",
+      "raw_dept_az": "İnformasiya Texnologiyaları və Riyazi Modelləşdirmə şöbəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Etibar Pənahov",
+      "norm_name": "etibar pənahov",
+      "norm_rev_name": "pənahov etibar",
+      "raw_dept_az": "Tərs Məsələlər və Obrazların Tanınması şöbəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Ələkbər Mirzəyev",
+      "norm_name": "ələkbər mirzəyev",
+      "norm_rev_name": "mirzəyev ələkbər",
+      "raw_dept_az": "Geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Asiman İlyasov",
+      "norm_name": "asiman ilyasov",
+      "norm_rev_name": "ilyasov asiman",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "İdrak Əsgərov",
+      "norm_name": "idrak əsgərov",
+      "norm_rev_name": "əsgərov idrak",
+      "raw_dept_az": "Keyfiyyət təminatı mərkəzi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "full_name": "Sənəm Fərəcova",
+      "norm_name": "sənəm fərəcova",
+      "norm_rev_name": "fərəcova sənəm",
+      "raw_dept_az": "Sabah mərkəzi",
+      "unit_id": "unit-sabah"
+    },
+    {
+      "full_name": "Rəbiyyə Rəsulova",
+      "norm_name": "rəbiyyə rəsulova",
+      "norm_rev_name": "rəsulova rəbiyyə",
+      "raw_dept_az": "Magistratura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Flora Həsənova",
+      "norm_name": "flora həsənova",
+      "norm_rev_name": "həsənova flora",
+      "raw_dept_az": "Magistratura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Əfqan Talıbov",
+      "norm_name": "əfqan talıbov",
+      "norm_rev_name": "talıbov əfqan",
+      "raw_dept_az": "Geodeziya və kartoqrafiya kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Qumru Hüseynova",
+      "norm_name": "qumru hüseynova",
+      "norm_rev_name": "hüseynova qumru",
+      "raw_dept_az": "Hüceyrə kulturası və genom redaktəsi elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Rəvan Quluyev",
+      "norm_name": "rəvan quluyev",
+      "norm_rev_name": "quluyev rəvan",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Aytən Abbasova-Quliyeva",
+      "norm_name": "aytən abbasova-quliyeva",
+      "norm_rev_name": "abbasova-quliyeva aytən",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Qəşəm Məmmədov",
+      "norm_name": "qəşəm məmmədov",
+      "norm_rev_name": "məmmədov qəşəm",
+      "raw_dept_az": "Karyera və Məzunlarla İş Mərkəzi",
+      "unit_id": "unit-karyera"
+    },
+    {
+      "full_name": "Günel Hidayətova",
+      "norm_name": "günel hidayətova",
+      "norm_rev_name": "hidayətova günel",
+      "raw_dept_az": "Doktorantura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Şövkət Həsənzadə",
+      "norm_name": "şövkət həsənzadə",
+      "norm_rev_name": "həsənzadə şövkət",
+      "raw_dept_az": "Doktorantura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Könül Əzimova",
+      "norm_name": "könül əzimova",
+      "norm_rev_name": "əzimova könül",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Fidan Yolçiyeva",
+      "norm_name": "fidan yolçiyeva",
+      "norm_rev_name": "yolçiyeva fidan",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Sadi Nağıyev",
+      "norm_name": "sadi nağıyev",
+      "norm_rev_name": "nağıyev sadi",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Nəriman Vəliyev",
+      "norm_name": "nəriman vəliyev",
+      "norm_rev_name": "vəliyev nəriman",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Firuzə Qadirzadə",
+      "norm_name": "firuzə qadirzadə",
+      "norm_rev_name": "qadirzadə firuzə",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Aynur Mövsümova",
+      "norm_name": "aynur mövsümova",
+      "norm_rev_name": "mövsümova aynur",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Nərgiz Cəbrayılova",
+      "norm_name": "nərgiz cəbrayılova",
+      "norm_rev_name": "cəbrayılova nərgiz",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Fidan Rövşənova",
+      "norm_name": "fidan rövşənova",
+      "norm_rev_name": "rövşənova fidan",
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Şəbnəm Məmmədova",
+      "norm_name": "şəbnəm məmmədova",
+      "norm_rev_name": "məmmədova şəbnəm",
+      "raw_dept_az": "Rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "İlhamə Hüseynova",
+      "norm_name": "ilhamə hüseynova",
+      "norm_rev_name": "hüseynova ilhamə",
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "full_name": "Minarə Rəsulzadə Əskərzadə",
+      "norm_name": "minarə rəsulzadə əskərzadə",
+      "norm_rev_name": "rəsulzadə əskərzadə minarə",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Məhərrəm Məmmədov",
+      "norm_name": "məhərrəm məmmədov",
+      "norm_rev_name": "məmmədov məhərrəm",
+      "raw_dept_az": "Türkoloji araşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Məhərrəm Məmmədov",
+      "norm_name": "məhərrəm məmmədov",
+      "norm_rev_name": "məmmədov məhərrəm",
+      "raw_dept_az": "Türkologiya kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "full_name": "Yusif Abıyev",
+      "norm_name": "yusif abıyev",
+      "norm_rev_name": "abıyev yusif",
+      "raw_dept_az": "Biologiya fakültəsi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Xəlil Nağıyev",
+      "norm_name": "xəlil nağıyev",
+      "norm_rev_name": "nağıyev xəlil",
+      "raw_dept_az": "Kimyanın tədrisi metodikası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Sacidə Əbülvəhəbova",
+      "norm_name": "sacidə əbülvəhəbova",
+      "norm_rev_name": "əbülvəhəbova sacidə",
+      "raw_dept_az": "Maddə quruluşu kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Afaq Hüseynova",
+      "norm_name": "afaq hüseynova",
+      "norm_rev_name": "hüseynova afaq",
+      "raw_dept_az": "Monitorinq, təhlil və akkreditasiya şöbəsi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "full_name": "İradə Əliyeva",
+      "norm_name": "iradə əliyeva",
+      "norm_rev_name": "əliyeva iradə",
+      "raw_dept_az": "Hidrometeorologiya kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Məsməxanım Cəlilova",
+      "norm_name": "məsməxanım cəlilova",
+      "norm_rev_name": "cəlilova məsməxanım",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Zümrüd Məmmədova",
+      "norm_name": "zümrüd məmmədova",
+      "norm_rev_name": "məmmədova zümrüd",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Günel Hüseynzadə",
+      "norm_name": "günel hüseynzadə",
+      "norm_rev_name": "hüseynzadə günel",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Lalə Hüseynzadə",
+      "norm_name": "lalə hüseynzadə",
+      "norm_rev_name": "hüseynzadə lalə",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Aida İsgəndərova",
+      "norm_name": "aida isgəndərova",
+      "norm_rev_name": "isgəndərova aida",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Günel Əliquliyeva",
+      "norm_name": "günel əliquliyeva",
+      "norm_rev_name": "əliquliyeva günel",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Nərmin Hüseynova",
+      "norm_name": "nərmin hüseynova",
+      "norm_rev_name": "hüseynova nərmin",
+      "raw_dept_az": "Magistratura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Fidan Əlili",
+      "norm_name": "fidan əlili",
+      "norm_rev_name": "əlili fidan",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Vüsalə Musayeva",
+      "norm_name": "vüsalə musayeva",
+      "norm_rev_name": "musayeva vüsalə",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Vüsalə Quliyeva",
+      "norm_name": "vüsalə quliyeva",
+      "norm_rev_name": "quliyeva vüsalə",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Asif Əliyev",
+      "norm_name": "asif əliyev",
+      "norm_rev_name": "əliyev asif",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Musa İsmayılov",
+      "norm_name": "musa ismayılov",
+      "norm_rev_name": "ismayılov musa",
+      "raw_dept_az": "Mədəni irsi araşdırma mərkəzi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "full_name": "Aygün İsrayılova",
+      "norm_name": "aygün israyılova",
+      "norm_rev_name": "israyılova aygün",
+      "raw_dept_az": "Farmakoloji mikrobiologiya elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Ələkbər Hüseyn-Zadə",
+      "norm_name": "ələkbər hüseyn-zadə",
+      "norm_rev_name": "hüseyn-zadə ələkbər",
+      "raw_dept_az": "Sənaye kimyası elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Xalid Niyazov",
+      "norm_name": "xalid niyazov",
+      "norm_rev_name": "niyazov xalid",
+      "raw_dept_az": "Qərbi Azərbaycan Araşdırmaları Mərkəzi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Rafiq Ələkbərov",
+      "norm_name": "rafiq ələkbərov",
+      "norm_rev_name": "ələkbərov rafiq",
+      "raw_dept_az": "Süni intellekt etikası kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Sevinc Məmmədova",
+      "norm_name": "sevinc məmmədova",
+      "norm_rev_name": "məmmədova sevinc",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Sevinc Məmmədova",
+      "norm_name": "sevinc məmmədova",
+      "norm_rev_name": "məmmədova sevinc",
+      "raw_dept_az": "Elektron kitabxana şöbəsi",
+      "unit_id": "unit-kitabxana"
+    },
+    {
+      "full_name": "Babai Kave",
+      "norm_name": "babai kave",
+      "norm_rev_name": "kave babai",
+      "raw_dept_az": "Rəqəmsal texnologiyalar və tətbiqi tədqiqatlar Mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Selcan İbrahimli",
+      "norm_name": "selcan ibrahimli",
+      "norm_rev_name": "ibrahimli selcan",
+      "raw_dept_az": "İnformasiya texnologiyaları mərkəzi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "Aysel Nağıyeva",
+      "norm_name": "aysel nağıyeva",
+      "norm_rev_name": "nağıyeva aysel",
+      "raw_dept_az": "Hüquq sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Əli Babayev",
+      "norm_name": "əli babayev",
+      "norm_rev_name": "babayev əli",
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Gülnarə Bağırova",
+      "norm_name": "gülnarə bağırova",
+      "norm_rev_name": "bağırova gülnarə",
+      "raw_dept_az": "Tətbiqi riyaziyyat və kibernetika fakültəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Fatimə Abdullayeva",
+      "norm_name": "fatimə abdullayeva",
+      "norm_rev_name": "abdullayeva fatimə",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Şəms Məmmədbəyli",
+      "norm_name": "şəms məmmədbəyli",
+      "norm_rev_name": "məmmədbəyli şəms",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Qurban Şirinov",
+      "norm_name": "qurban şirinov",
+      "norm_rev_name": "şirinov qurban",
+      "raw_dept_az": "Mülki müdafiə qərargahı",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Vüqar Yaqublu",
+      "norm_name": "vüqar yaqublu",
+      "norm_rev_name": "yaqublu vüqar",
+      "raw_dept_az": "Biotibbi tədqiqatlar və texnologiyalar Mərkəzi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "full_name": "Bahar Abdullayeva",
+      "norm_name": "bahar abdullayeva",
+      "norm_rev_name": "abdullayeva bahar",
+      "raw_dept_az": "Təlim, metodik dəstək və inkişaf şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Asif Mustafayev",
+      "norm_name": "asif mustafayev",
+      "norm_rev_name": "mustafayev asif",
+      "raw_dept_az": "Hüquq klinikası",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Nərmin Həsənli",
+      "norm_name": "nərmin həsənli",
+      "norm_rev_name": "həsənli nərmin",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Jalə Nəzirli",
+      "norm_name": "jalə nəzirli",
+      "norm_rev_name": "nəzirli jalə",
+      "raw_dept_az": "Məzunlarla iş şöbəsi",
+      "unit_id": "unit-karyera"
+    },
+    {
+      "full_name": "İsmayıl Zeynalov",
+      "norm_name": "ismayıl zeynalov",
+      "norm_rev_name": "zeynalov ismayıl",
+      "raw_dept_az": "Azərbaycan-Koreya Kompüter Elmləri Mərkəzi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Afaq Əliyeva",
+      "norm_name": "afaq əliyeva",
+      "norm_rev_name": "əliyeva afaq",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Ruqiyyə Tağıyeva",
+      "norm_name": "ruqiyyə tağıyeva",
+      "norm_rev_name": "tağıyeva ruqiyyə",
+      "raw_dept_az": "Fizika Problemləri Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Zəhraxanım Rəhimova",
+      "norm_name": "zəhraxanım rəhimova",
+      "norm_rev_name": "rəhimova zəhraxanım",
+      "raw_dept_az": "İnkişaf və inzibati məsələlər sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Aynur Eminova",
+      "norm_name": "aynur eminova",
+      "norm_rev_name": "eminova aynur",
+      "raw_dept_az": "Faydalı qazıntılar muzeyi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Məleykə Abbaszadə",
+      "norm_name": "məleykə abbaszadə",
+      "norm_rev_name": "abbaszadə məleykə",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Şövkət Nəcəfzadə",
+      "norm_name": "şövkət nəcəfzadə",
+      "norm_rev_name": "nəcəfzadə şövkət",
+      "raw_dept_az": "Fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Ülvi Bəşirli",
+      "norm_name": "ülvi bəşirli",
+      "norm_rev_name": "bəşirli ülvi",
+      "raw_dept_az": "Rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "Gülnarə Rüstəmova",
+      "norm_name": "gülnarə rüstəmova",
+      "norm_rev_name": "rüstəmova gülnarə",
+      "raw_dept_az": "İnformasiya texnologiyaları və proqramlaşdırma şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "full_name": "Cavid Əbdülov",
+      "norm_name": "cavid əbdülov",
+      "norm_rev_name": "əbdülov cavid",
+      "raw_dept_az": "İdman-sağlamlıq mərkəzi",
+      "unit_id": "unit-idman"
+    },
+    {
+      "full_name": "Sevinc Rzayeva",
+      "norm_name": "sevinc rzayeva",
+      "norm_rev_name": "rzayeva sevinc",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Təranə Əhədova",
+      "norm_name": "təranə əhədova",
+      "norm_rev_name": "əhədova təranə",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Kənan Əliyev",
+      "norm_name": "kənan əliyev",
+      "norm_rev_name": "əliyev kənan",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Tofiq Sadıqov",
+      "norm_name": "tofiq sadıqov",
+      "norm_rev_name": "sadıqov tofiq",
+      "raw_dept_az": "Hüquq sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Ramin Səmədov",
+      "norm_name": "ramin səmədov",
+      "norm_rev_name": "səmədov ramin",
+      "raw_dept_az": "Humanitar məsələlər və gənclər siyasəti şöbəsi",
+      "unit_id": "unit-humanitar"
+    },
+    {
+      "full_name": "Şəfiqə Hacıyeva",
+      "norm_name": "şəfiqə hacıyeva",
+      "norm_rev_name": "hacıyeva şəfiqə",
+      "raw_dept_az": "Humanitar məsələlər və gənclər siyasəti şöbəsi",
+      "unit_id": "unit-humanitar"
+    },
+    {
+      "full_name": "Kəmalə Quliyeva",
+      "norm_name": "kəmalə quliyeva",
+      "norm_rev_name": "quliyeva kəmalə",
+      "raw_dept_az": "İctimaiyyətlə əlaqələr və informasiya şöbəsi",
+      "unit_id": "unit-pr"
+    },
+    {
+      "full_name": "Gürsəl Abbasov",
+      "norm_name": "gürsəl abbasov",
+      "norm_rev_name": "abbasov gürsəl",
+      "raw_dept_az": "Xüsusi şöbə",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Xaqani Nemətov",
+      "norm_name": "xaqani nemətov",
+      "norm_rev_name": "nemətov xaqani",
+      "raw_dept_az": "Hərbi səfərbərlik şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Yavər Seyidov",
+      "norm_name": "yavər seyidov",
+      "norm_rev_name": "seyidov yavər",
+      "raw_dept_az": "Mülki müdafiə qərargahı",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Elçin Məmmədov",
+      "norm_name": "elçin məmmədov",
+      "norm_rev_name": "məmmədov elçin",
+      "raw_dept_az": "Tədrisin təşkili və idarə olunması mərkəzi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Kəmalə Aloyeva",
+      "norm_name": "kəmalə aloyeva",
+      "norm_rev_name": "aloyeva kəmalə",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Nailə Hüseynova",
+      "norm_name": "nailə hüseynova",
+      "norm_rev_name": "hüseynova nailə",
+      "raw_dept_az": "Mühasibat uçotu və hesabatı şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Yeganə Abbasova",
+      "norm_name": "yeganə abbasova",
+      "norm_rev_name": "abbasova yeganə",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Kəmalə Cəlilova",
+      "norm_name": "kəmalə cəlilova",
+      "norm_rev_name": "cəlilova kəmalə",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Fidan Abdullayeva",
+      "norm_name": "fidan abdullayeva",
+      "norm_rev_name": "abdullayeva fidan",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Fizzə Vəliyeva",
+      "norm_name": "fizzə vəliyeva",
+      "norm_rev_name": "vəliyeva fizzə",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Zenfira Musayeva",
+      "norm_name": "zenfira musayeva",
+      "norm_rev_name": "musayeva zenfira",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Rahib Məmmədov",
+      "norm_name": "rahib məmmədov",
+      "norm_rev_name": "məmmədov rahib",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Nailə Əsgərli",
+      "norm_name": "nailə əsgərli",
+      "norm_rev_name": "əsgərli nailə",
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Qaçay Əliyev",
+      "norm_name": "qaçay əliyev",
+      "norm_rev_name": "əliyev qaçay",
+      "raw_dept_az": "Təsərrüfat şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Emin Rüstəmov",
+      "norm_name": "emin rüstəmov",
+      "norm_rev_name": "rüstəmov emin",
+      "raw_dept_az": "Təmir-tikinti işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Ulduz Əhmədov",
+      "norm_name": "ulduz əhmədov",
+      "norm_rev_name": "əhmədov ulduz",
+      "raw_dept_az": "Abadlıq və təmizlik işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Sokrat İsayev",
+      "norm_name": "sokrat isayev",
+      "norm_rev_name": "isayev sokrat",
+      "raw_dept_az": "Kompleks geoloji və geofiziki tədqiqatlar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "full_name": "Kamil Mənsimov",
+      "norm_name": "kamil mənsimov",
+      "norm_rev_name": "mənsimov kamil",
+      "raw_dept_az": "Riyazi kibernetika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Laura Fətullayeva",
+      "norm_name": "laura fətullayeva",
+      "norm_rev_name": "fətullayeva laura",
+      "raw_dept_az": "Tətbiqi analizin riyazi üsulları kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Hacıağa Rutambayov",
+      "norm_name": "hacıağa rutambayov",
+      "norm_rev_name": "rutambayov hacıağa",
+      "raw_dept_az": "Dünya iqtisadiyyatı kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "full_name": "Rəhim Məmmədov",
+      "norm_name": "rəhim məmmədov",
+      "norm_rev_name": "məmmədov rəhim",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Əsədulla Qurbanov",
+      "norm_name": "əsədulla qurbanov",
+      "norm_rev_name": "qurbanov əsədulla",
+      "raw_dept_az": "İslamşünaslıq elmi-tədqiqat mərkəzi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "full_name": "Daxil Vəliyev",
+      "norm_name": "daxil vəliyev",
+      "norm_rev_name": "vəliyev daxil",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Qızılgül Abbasova",
+      "norm_name": "qızılgül abbasova",
+      "norm_rev_name": "abbasova qızılgül",
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Kəmalə Pənahova",
+      "norm_name": "kəmalə pənahova",
+      "norm_rev_name": "pənahova kəmalə",
+      "raw_dept_az": "Fəlsəfə kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Rəbiyyət Aslanova",
+      "norm_name": "rəbiyyət aslanova",
+      "norm_rev_name": "aslanova rəbiyyət",
+      "raw_dept_az": "Fəlsəfə tarixi və mədəniyyətşünaslıq kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Ləzifə Qasımova",
+      "norm_name": "ləzifə qasımova",
+      "norm_rev_name": "qasımova ləzifə",
+      "raw_dept_az": "Pedaqogika kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Səxavət Əliyeva",
+      "norm_name": "səxavət əliyeva",
+      "norm_rev_name": "əliyeva səxavət",
+      "raw_dept_az": "Psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Lalə Kazımzadə",
+      "norm_name": "lalə kazımzadə",
+      "norm_rev_name": "kazımzadə lalə",
+      "raw_dept_az": "Eksperimental psixologiya elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Səbinə Salmanova",
+      "norm_name": "səbinə salmanova",
+      "norm_rev_name": "salmanova səbinə",
+      "raw_dept_az": "Eksperimental psixologiya elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Rafail Həsənov",
+      "norm_name": "rafail həsənov",
+      "norm_rev_name": "həsənov rafail",
+      "raw_dept_az": "Sosiologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Üzeyir Şəfiyev",
+      "norm_name": "üzeyir şəfiyev",
+      "norm_rev_name": "şəfiyev üzeyir",
+      "raw_dept_az": "Sosial iş kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Rəna İbrahimbəyova",
+      "norm_name": "rəna ibrahimbəyova",
+      "norm_rev_name": "ibrahimbəyova rəna",
+      "raw_dept_az": "Gender və tətbiqi psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "full_name": "Rəna İbrahimbəyova",
+      "norm_name": "rəna ibrahimbəyova",
+      "norm_rev_name": "ibrahimbəyova rəna",
+      "raw_dept_az": "Yaradıcılıq istedadı (inkişaf) respublika elmi-praktik mərkəzi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "full_name": "İbrahim Zeynalov",
+      "norm_name": "ibrahim zeynalov",
+      "norm_rev_name": "zeynalov ibrahim",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Zəkiyyə Kərimova",
+      "norm_name": "zəkiyyə kərimova",
+      "norm_rev_name": "kərimova zəkiyyə",
+      "raw_dept_az": "İnformasiya Texnologiyaları və Riyazi Modelləşdirmə şöbəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "full_name": "Leyla Həziyeva",
+      "norm_name": "leyla həziyeva",
+      "norm_rev_name": "həziyeva leyla",
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "full_name": "Flora Qasımova",
+      "norm_name": "flora qasımova",
+      "norm_rev_name": "qasımova flora",
+      "raw_dept_az": "Fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Samirə Mərdanlı",
+      "norm_name": "samirə mərdanlı",
+      "norm_rev_name": "mərdanlı samirə",
+      "raw_dept_az": "Hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "full_name": "Aynurə Rzayeva",
+      "norm_name": "aynurə rzayeva",
+      "norm_rev_name": "rzayeva aynurə",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Leyla Məmmədova",
+      "norm_name": "leyla məmmədova",
+      "norm_rev_name": "məmmədova leyla",
+      "raw_dept_az": "Tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Zöhrab Ağamalıyev",
+      "norm_name": "zöhrab ağamalıyev",
+      "norm_rev_name": "ağamalıyev zöhrab",
+      "raw_dept_az": "Tədqiqat, inkişaf və innovasiyalar üzrə mükəmməllik mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Pərvaz Əsgərov",
+      "norm_name": "pərvaz əsgərov",
+      "norm_rev_name": "əsgərov pərvaz",
+      "raw_dept_az": "FD 2.51 Dissertasiya şurası",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "full_name": "Nicat Pənaxlı",
+      "norm_name": "nicat pənaxlı",
+      "norm_rev_name": "pənaxlı nicat",
+      "raw_dept_az": "Bakı Dövlət Universitetinin mətbəəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Xalid Bayramlı",
+      "norm_name": "xalid bayramlı",
+      "norm_rev_name": "bayramlı xalid",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "full_name": "Orxan Güləhmədov",
+      "norm_name": "orxan güləhmədov",
+      "norm_rev_name": "güləhmədov orxan",
+      "raw_dept_az": "Nanoaraşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Pərvanə Mövsümova",
+      "norm_name": "pərvanə mövsümova",
+      "norm_rev_name": "mövsümova pərvanə",
+      "raw_dept_az": "Monitorinq, təhlil və akkreditasiya şöbəsi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "full_name": "Elşən Əliyev",
+      "norm_name": "elşən əliyev",
+      "norm_rev_name": "əliyev elşən",
+      "raw_dept_az": "Tələbə şəhərciyi",
+      "unit_id": "unit-humanitar"
+    },
+    {
+      "full_name": "Sadiyar Rəhimov",
+      "norm_name": "sadiyar rəhimov",
+      "norm_rev_name": "rəhimov sadiyar",
+      "raw_dept_az": "Fizika Problemləri Elmi Tədqiqat İnstitutu",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "full_name": "Eltac Cəbiyev",
+      "norm_name": "eltac cəbiyev",
+      "norm_rev_name": "cəbiyev eltac",
+      "raw_dept_az": "Coğrafiya fakültəsi",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "full_name": "Ziya Aslanlı",
+      "norm_name": "ziya aslanlı",
+      "norm_rev_name": "aslanlı ziya",
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Esmirə Rüstəmli",
+      "norm_name": "esmirə rüstəmli",
+      "norm_rev_name": "rüstəmli esmirə",
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "full_name": "Maarif Cəfərov",
+      "norm_name": "maarif cəfərov",
+      "norm_rev_name": "cəfərov maarif",
+      "raw_dept_az": "Nanomaterialların kimyəvi fizikası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "full_name": "Pərviz Haqverdiyev",
+      "norm_name": "pərviz haqverdiyev",
+      "norm_rev_name": "haqverdiyev pərviz",
+      "raw_dept_az": "Əməliyyat sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Səbiqə Seyidova",
+      "norm_name": "səbiqə seyidova",
+      "norm_rev_name": "seyidova səbiqə",
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "full_name": "Yeganə Əliyeva",
+      "norm_name": "yeganə əliyeva",
+      "norm_rev_name": "əliyeva yeganə",
+      "raw_dept_az": "Beynəlxalq əlaqələr şöbəsi",
+      "unit_id": "unit-beynelxalq"
+    },
+    {
+      "full_name": "Müşfiq Bəhəddinov",
+      "norm_name": "müşfiq bəhəddinov",
+      "norm_rev_name": "bəhəddinov müşfiq",
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Olcay Coşkun",
+      "norm_name": "olcay coşkun",
+      "norm_rev_name": "coşkun olcay",
+      "raw_dept_az": "Rəqəmsal araşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "full_name": "Əmirxan Qənbərov",
+      "norm_name": "əmirxan qənbərov",
+      "norm_rev_name": "qənbərov əmirxan",
+      "raw_dept_az": "Monitorinq, təhlil və akkreditasiya şöbəsi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "full_name": "Nailə Həmidova",
+      "norm_name": "nailə həmidova",
+      "norm_rev_name": "həmidova nailə",
+      "raw_dept_az": "Mühasibat uçotu və hesabatı şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "full_name": "Aslan Qasımov",
+      "norm_name": "aslan qasımov",
+      "norm_rev_name": "qasımov aslan",
+      "raw_dept_az": "Arxeologiya tədris-tədqiqat mərkəzi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "full_name": "Fidan Vəliyeva",
+      "norm_name": "fidan vəliyeva",
+      "norm_rev_name": "vəliyeva fidan",
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "full_name": "Nərmin Heydərova",
+      "norm_name": "nərmin heydərova",
+      "norm_rev_name": "heydərova nərmin",
+      "raw_dept_az": "Rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    }
+  ],
+  "subdept_aliases": [
+    {
+      "raw_dept_az": "Azərbaycan mühacirət ədəbiyyatı və bədii tərcümə elmi-tədqiqat laboratoriyası",
+      "norm_dept": "azərbaycan mühacirət ədəbiyyatı və bədii tərcümə elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Kompleks geoloji və geofiziki tədqiqatlar elmi-tədqiqat laboratoriyası",
+      "norm_dept": "kompleks geoloji və geofiziki tədqiqatlar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "Hüceyrə kulturası və genom redaktəsi elmi-tədqiqat laboratoriyası",
+      "norm_dept": "hüceyrə kulturası və genom redaktəsi elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "raw_dept_az": "Rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "norm_dept": "rəqəmsallaşma və informasiya sistemlərinin idarə edilməsi şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "raw_dept_az": "Xarici ölkələrin iqtisadi-siyasi coğrafiyası və turizm kafedrası",
+      "norm_dept": "xarici ölkələrin iqtisadi-siyasi coğrafiyası və turizm kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "raw_dept_az": "Tətbiqi riyaziyyat fakültəsinin nəzdində tədris laboratoriyası",
+      "norm_dept": "tətbiqi riyaziyyat fakültəsinin nəzdində tədris laboratoriyası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Yaradıcılıq istedadı (inkişaf) respublika elmi-praktik mərkəzi",
+      "norm_dept": "yaradıcılıq istedadı (inkişaf) respublika elmi-praktik mərkəzi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "raw_dept_az": "Azərbaycan dili və ədəbiyyatının tədrisi metodikası kafedrası",
+      "norm_dept": "azərbaycan dili və ədəbiyyatının tədrisi metodikası kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Bakı Dövlət Universitetinin nəznində Antiplagiat komissiyası",
+      "norm_dept": "bakı dövlət universitetinin nəznində antiplagiat komissiyası",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "raw_dept_az": "Kitabxana-informasiya resurslarının idarə edilməsi kafedrası",
+      "norm_dept": "kitabxana-informasiya resurslarının idarə edilməsi kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "raw_dept_az": "Tədqiqat, inkişaf və innovasiyalar üzrə mükəmməllik mərkəzi",
+      "norm_dept": "tədqiqat, inkişaf və innovasiyalar üzrə mükəmməllik mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "İnformasiya Texnologiyaları və Riyazi Modelləşdirmə şöbəsi",
+      "norm_dept": "informasiya texnologiyaları və riyazi modelləşdirmə şöbəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Farmakoloji mikrobiologiya elmi-tədqiqat laboratoriyası",
+      "norm_dept": "farmakoloji mikrobiologiya elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "raw_dept_az": "Ümumi fizika və fizikanın tədrisi metodikası kafedrası",
+      "norm_dept": "ümumi fizika və fizikanın tədrisi metodikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Diplomatiya və müasir inteqrasiya prosesləri kafedrası",
+      "norm_dept": "diplomatiya və müasir inteqrasiya prosesləri kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Rəqəmsal texnologiyalar və tətbiqi tədqiqatlar Mərkəzi",
+      "norm_dept": "rəqəmsal texnologiyalar və tətbiqi tədqiqatlar mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "Eksperimental psixologiya elmi-tədqiqat laboratoriyası",
+      "norm_dept": "eksperimental psixologiya elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Əməliyyatlar tədqiqi və ehtimal nəzəriyyəsi kafedrası",
+      "norm_dept": "əməliyyatlar tədqiqi və ehtimal nəzəriyyəsi kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Azərbaycan tarixi (təbiət fakültələri üzrə) kafedrası",
+      "norm_dept": "azərbaycan tarixi (təbiət fakültələri üzrə) kafedrası",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "İnformasiya texnologiyaları və proqramlaşdırma şöbəsi",
+      "norm_dept": "informasiya texnologiyaları və proqramlaşdırma şöbəsi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "raw_dept_az": "Alkenilfenollar kimyası elmi-tədqiqat laboratoriyası",
+      "norm_dept": "alkenilfenollar kimyası elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Kristalloqrafiya, mineralogiya və geokimya kafedrası",
+      "norm_dept": "kristalloqrafiya, mineralogiya və geokimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Əməyin mühafizəsi və təhlükəsizlik texnikası şöbəsi",
+      "norm_dept": "əməyin mühafizəsi və təhlükəsizlik texnikası şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "Türkoloji araşdırmalar elmi-tədqiqat laboratoriyası",
+      "norm_dept": "türkoloji araşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "İngilis dili (humanitar fakültələr üzrə) kafedrası",
+      "norm_dept": "ingilis dili (humanitar fakültələr üzrə) kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Rəqəmsal araşdırmalar elmi-tədqiqat laboratoriyası",
+      "norm_dept": "rəqəmsal araşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "Elmi fəaliyyətin təşkili və innovasiyalar mərkəzi",
+      "norm_dept": "elmi fəaliyyətin təşkili və innovasiyalar mərkəzi",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "Beynəlxalq münasibətlər və iqtisadiyyat fakültəsi",
+      "norm_dept": "beynəlxalq münasibətlər və iqtisadiyyat fakültəsi",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Hidrogeologiya və mühəndis geologiyası kafedrası",
+      "norm_dept": "hidrogeologiya və mühəndis geologiyası kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "İngilis dili (təbiət fakültələri üzrə) kafedrası",
+      "norm_dept": "ingilis dili (təbiət fakültələri üzrə) kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Seysmologiya və yer təkinin fizikası kafedrası",
+      "norm_dept": "seysmologiya və yer təkinin fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Zərif üzvi sintez elmi-tədqiqat laboratoriyası",
+      "norm_dept": "zərif üzvi sintez elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Yüksək molekullu birləşmələr kimyası kafedrası",
+      "norm_dept": "yüksək molekullu birləşmələr kimyası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Multimedia və elektron kommunikasiya kafedrası",
+      "norm_dept": "multimedia və elektron kommunikasiya kafedrası",
+      "unit_id": "fac-jurnalistika"
+    },
+    {
+      "raw_dept_az": "Təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "norm_dept": "təhsil sənədləri və elektron məlumatlar şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Biotibbi tədqiqatlar və texnologiyalar Mərkəzi",
+      "norm_dept": "biotibbi tədqiqatlar və texnologiyalar mərkəzi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "raw_dept_az": "Humanitar məsələlər və gənclər siyasəti şöbəsi",
+      "norm_dept": "humanitar məsələlər və gənclər siyasəti şöbəsi",
+      "unit_id": "unit-humanitar"
+    },
+    {
+      "raw_dept_az": "Fəlsəfə tarixi və mədəniyyətşünaslıq kafedrası",
+      "norm_dept": "fəlsəfə tarixi və mədəniyyətşünaslıq kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Neft kimyası və kimya texnologiyası kafedrası",
+      "norm_dept": "neft kimyası və kimya texnologiyası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Azərbaycan dili və nitq mədəniyyəti kafedrası",
+      "norm_dept": "azərbaycan dili və nitq mədəniyyəti kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Tərs Məsələlər və Obrazların Tanınması şöbəsi",
+      "norm_dept": "tərs məsələlər və obrazların tanınması şöbəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Nanoaraşdırmalar elmi-tədqiqat laboratoriyası",
+      "norm_dept": "nanoaraşdırmalar elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "İctimaiyyətlə əlaqələr və informasiya şöbəsi",
+      "norm_dept": "ictimaiyyətlə əlaqələr və informasiya şöbəsi",
+      "unit_id": "unit-pr"
+    },
+    {
+      "raw_dept_az": "Nanomaterialların kimyəvi fizikası kafedrası",
+      "norm_dept": "nanomaterialların kimyəvi fizikası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Tətbiqi riyaziyyat və kibernetika fakültəsi",
+      "norm_dept": "tətbiqi riyaziyyat və kibernetika fakültəsi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Azərbaycan şifahi xalq ədəbiyyatı kafedrası",
+      "norm_dept": "azərbaycan şifahi xalq ədəbiyyatı kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Sənaye kimyası elmi-tədqiqat laboratoriyası",
+      "norm_dept": "sənaye kimyası elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Fizika Problemləri Elmi Tədqiqat İnstitutu",
+      "norm_dept": "fizika problemləri elmi tədqiqat institutu",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Tətbiqi Riyaziyyat Elmi Tədqiqat İnstitutu",
+      "norm_dept": "tətbiqi riyaziyyat elmi tədqiqat institutu",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Monitorinq, təhlil və akkreditasiya şöbəsi",
+      "norm_dept": "monitorinq, təhlil və akkreditasiya şöbəsi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "raw_dept_az": "Azərbaycan-Koreya Kompüter Elmləri Mərkəzi",
+      "norm_dept": "azərbaycan-koreya kompüter elmləri mərkəzi",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Tədrisin təşkili və idarə olunması mərkəzi",
+      "norm_dept": "tədrisin təşkili və idarə olunması mərkəzi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Tətbiqi analizin riyazi üsulları kafedrası",
+      "norm_dept": "tətbiqi analizin riyazi üsulları kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "İnformasiya və sənəd menecmenti fakültəsi",
+      "norm_dept": "informasiya və sənəd menecmenti fakültəsi",
+      "unit_id": "fac-ism"
+    },
+    {
+      "raw_dept_az": "Uzaq şərq dilləri və ədəbiyyatı kafedrası",
+      "norm_dept": "uzaq şərq dilləri və ədəbiyyatı kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "Sosial və pedaqoji psixologiya kafedrası",
+      "norm_dept": "sosial və pedaqoji psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Dədə qorqud elmi-tədqiqat laboratoriyası",
+      "norm_dept": "dədə qorqud elmi-tədqiqat laboratoriyası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Tədris prosesinin idarə olunması şöbəsi",
+      "norm_dept": "tədris prosesinin idarə olunması şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Təlim, metodik dəstək və inkişaf şöbəsi",
+      "norm_dept": "təlim, metodik dəstək və inkişaf şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Gender və tətbiqi psixologiya kafedrası",
+      "norm_dept": "gender və tətbiqi psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Azərbaycan ədəbiyyatı tarixi kafedrası",
+      "norm_dept": "azərbaycan ədəbiyyatı tarixi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Sosial elmlər və psixologiya fakültəsi",
+      "norm_dept": "sosial elmlər və psixologiya fakültəsi",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Qərbi Azərbaycan Araşdırmaları Mərkəzi",
+      "norm_dept": "qərbi azərbaycan araşdırmaları mərkəzi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Optika və molekulyar fizika kafedrası",
+      "norm_dept": "optika və molekulyar fizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Politologiya və sosiologiya kafedrası",
+      "norm_dept": "politologiya və sosiologiya kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Ekologiya və torpaqşünaslıq fakültəsi",
+      "norm_dept": "ekologiya və torpaqşünaslıq fakültəsi",
+      "unit_id": "fac-ekologiya"
+    },
+    {
+      "raw_dept_az": "Kimyanın tədrisi metodikası kafedrası",
+      "norm_dept": "kimyanın tədrisi metodikası kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "İnkişaf və inzibati məsələlər sektoru",
+      "norm_dept": "inkişaf və inzibati məsələlər sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "Bakı Dövlət Universitetinin mətbəəsi",
+      "norm_dept": "bakı dövlət universitetinin mətbəəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Sənədlər və müraciətlərlə iş şöbəsi",
+      "norm_dept": "sənədlər və müraciətlərlə iş şöbəsi",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Yarımkeçiricilər fizikası kafedrası",
+      "norm_dept": "yarımkeçiricilər fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Ümumi və tarixi geologiya kafedrası",
+      "norm_dept": "ümumi və tarixi geologiya kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "Redaksiya - nəşriyyat işi kafedrası",
+      "norm_dept": "redaksiya - nəşriyyat işi kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "raw_dept_az": "Geodeziya və kartoqrafiya kafedrası",
+      "norm_dept": "geodeziya və kartoqrafiya kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "raw_dept_az": "İnformasiya texnologiyaları mərkəzi",
+      "norm_dept": "informasiya texnologiyaları mərkəzi",
+      "unit_id": "unit-itm"
+    },
+    {
+      "raw_dept_az": "İslamşünaslıq elmi-tədqiqat mərkəzi",
+      "norm_dept": "islamşünaslıq elmi-tədqiqat mərkəzi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "Arxeologiya tədris-tədqiqat mərkəzi",
+      "norm_dept": "arxeologiya tədris-tədqiqat mərkəzi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Riyazi fizika tənlikləri kafedrası",
+      "norm_dept": "riyazi fizika tənlikləri kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Alman və fransız dilləri kafedrası",
+      "norm_dept": "alman və fransız dilləri kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Mühasibat uçotu və hesabatı şöbəsi",
+      "norm_dept": "mühasibat uçotu və hesabatı şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Abadlıq və təmizlik işləri sektoru",
+      "norm_dept": "abadlıq və təmizlik işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Fiziki və kolloid kimya kafedrası",
+      "norm_dept": "fiziki və kolloid kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Beynəlxalq münasibətlər kafedrası",
+      "norm_dept": "beynəlxalq münasibətlər kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Slavyan ölkələri tarixi kafedrası",
+      "norm_dept": "slavyan ölkələri tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Bakı Dövlət Universitetinin nəzn…",
+      "norm_dept": "bakı dövlət universitetinin nəzn…",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Tədqiqat və innovasiyalar sektoru",
+      "norm_dept": "tədqiqat və innovasiyalar sektoru",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "Tədris prosesinin təşkili şöbəsi",
+      "norm_dept": "tədris prosesinin təşkili şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Bərk cisimlər fizikası kafedrası",
+      "norm_dept": "bərk cisimlər fizikası kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Qafqaz xalqları tarixi kafedrası",
+      "norm_dept": "qafqaz xalqları tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Karyera və Məzunlarla İş Mərkəzi",
+      "norm_dept": "karyera və məzunlarla iş mərkəzi",
+      "unit_id": "unit-karyera"
+    },
+    {
+      "raw_dept_az": "Süni intellekt etikası kafedrası",
+      "norm_dept": "süni intellekt etikası kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Tədrisin idarə edilməsi sektoru",
+      "norm_dept": "tədrisin idarə edilməsi sektoru",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Rus ədəbiyyatı tarixi kafedrası",
+      "norm_dept": "rus ədəbiyyatı tarixi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Hesablama riyaziyyatı kafedrası",
+      "norm_dept": "hesablama riyaziyyatı kafedrası",
+      "unit_id": "fac-mr"
+    },
+    {
+      "raw_dept_az": "İqtisadi kibernetika kafedrası",
+      "norm_dept": "iqtisadi kibernetika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Maliyyə və menecment kafedrası",
+      "norm_dept": "maliyyə və menecment kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Türk xalqları tarixi kafedrası",
+      "norm_dept": "türk xalqları tarixi kafedrası",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Azərbaycan dilçiliyi kafedrası",
+      "norm_dept": "azərbaycan dilçiliyi kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Dəftərxana (sektor hüququnda)",
+      "norm_dept": "dəftərxana (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Qiyabi və Əlavə təhsil şöbəsi",
+      "norm_dept": "qiyabi və əlavə təhsil şöbəsi",
+      "unit_id": "unit-ttiom"
+    },
+    {
+      "raw_dept_az": "Riyazi iqtisadiyyat kafedrası",
+      "norm_dept": "riyazi iqtisadiyyat kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Maddi-texniki təchizat şöbəsi",
+      "norm_dept": "maddi-texniki təchizat şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Dünya iqtisadiyyatı kafedrası",
+      "norm_dept": "dünya iqtisadiyyatı kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Mədəni irsi araşdırma mərkəzi",
+      "norm_dept": "mədəni irsi araşdırma mərkəzi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "raw_dept_az": "Kommunal və kommunikasiya x…",
+      "norm_dept": "kommunal və kommunikasiya x…",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Nəqliyyat xidmətləri sektoru",
+      "norm_dept": "nəqliyyat xidmətləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Fiziki elektronika kafedrası",
+      "norm_dept": "fiziki elektronika kafedrası",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Faydalı qazıntılar kafedrası",
+      "norm_dept": "faydalı qazıntılar kafedrası",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "Təmir-tikinti işləri sektoru",
+      "norm_dept": "təmir-tikinti işləri sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Xarici tələbələrlə iş şöbəsi",
+      "norm_dept": "xarici tələbələrlə iş şöbəsi",
+      "unit_id": "unit-xarici-telebe"
+    },
+    {
+      "raw_dept_az": "Hidrometeorologiya kafedrası",
+      "norm_dept": "hidrometeorologiya kafedrası",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "raw_dept_az": "Riyazi kibernetika kafedrası",
+      "norm_dept": "riyazi kibernetika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "Kitabxanaşünaslıq kafedrası",
+      "norm_dept": "kitabxanaşünaslıq kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "raw_dept_az": "Ərəb filologiyası kafedrası",
+      "norm_dept": "ərəb filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "İran filologiyası kafedrası",
+      "norm_dept": "iran filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "Türk filologiyası kafedrası",
+      "norm_dept": "türk filologiyası kafedrası",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "Coğrafi ekologiya kafedrası",
+      "norm_dept": "coğrafi ekologiya kafedrası",
+      "unit_id": "fac-ekologiya"
+    },
+    {
+      "raw_dept_az": "FD 2.51 Dissertasiya şurası",
+      "norm_dept": "fd 2.51 dissertasiya şurası",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "raw_dept_az": "Dünya ədəbiyyatı kafedrası",
+      "norm_dept": "dünya ədəbiyyatı kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Sənəd menecmenti kafedrası",
+      "norm_dept": "sənəd menecmenti kafedrası",
+      "unit_id": "fac-ism"
+    },
+    {
+      "raw_dept_az": "Beynəlxalq əlaqələr şöbəsi",
+      "norm_dept": "beynəlxalq əlaqələr şöbəsi",
+      "unit_id": "unit-beynelxalq"
+    },
+    {
+      "raw_dept_az": "Keyfiyyət təminatı mərkəzi",
+      "norm_dept": "keyfiyyət təminatı mərkəzi",
+      "unit_id": "unit-ktm"
+    },
+    {
+      "raw_dept_az": "Elektron kitabxana şöbəsi",
+      "norm_dept": "elektron kitabxana şöbəsi",
+      "unit_id": "unit-kitabxana"
+    },
+    {
+      "raw_dept_az": "Faydalı qazıntılar muzeyi",
+      "norm_dept": "faydalı qazıntılar muzeyi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "Psixoloji yardım sektoru",
+      "norm_dept": "psixoloji yardım sektoru",
+      "unit_id": "unit-psixoloji"
+    },
+    {
+      "raw_dept_az": "Müraciətlərlə iş sektoru",
+      "norm_dept": "müraciətlərlə iş sektoru",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Arxiv (sektor hüququnda)",
+      "norm_dept": "arxiv (sektor hüququnda)",
+      "unit_id": "unit-smis"
+    },
+    {
+      "raw_dept_az": "Analitik kimya kafedrası",
+      "norm_dept": "analitik kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Ümumi dilçilik kafedrası",
+      "norm_dept": "ümumi dilçilik kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Hərbi səfərbərlik şöbəsi",
+      "norm_dept": "hərbi səfərbərlik şöbəsi",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "Maddə quruluşu kafedrası",
+      "norm_dept": "maddə quruluşu kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "İnsan resursları şöbəsi",
+      "norm_dept": "insan resursları şöbəsi",
+      "unit_id": "unit-hr"
+    },
+    {
+      "raw_dept_az": "Nəzəri fizika kafedrası",
+      "norm_dept": "nəzəri fizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Mülki müdafiə qərargahı",
+      "norm_dept": "mülki müdafiə qərargahı",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "İdman-sağlamlıq mərkəzi",
+      "norm_dept": "idman-sağlamlıq mərkəzi",
+      "unit_id": "unit-idman"
+    },
+    {
+      "raw_dept_az": "İqtisadiyyat kafedrası",
+      "norm_dept": "iqtisadiyyat kafedrası",
+      "unit_id": "fac-bmi"
+    },
+    {
+      "raw_dept_az": "Şərqşünaslıq fakültəsi",
+      "norm_dept": "şərqşünaslıq fakültəsi",
+      "unit_id": "fac-serqsunasliq"
+    },
+    {
+      "raw_dept_az": "Jurnalistika fakültəsi",
+      "norm_dept": "jurnalistika fakültəsi",
+      "unit_id": "fac-jurnalistika"
+    },
+    {
+      "raw_dept_az": "Astrofizika kafedrası",
+      "norm_dept": "astrofizika kafedrası",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "İnformatika kafedrası",
+      "norm_dept": "informatika kafedrası",
+      "unit_id": "fac-trk"
+    },
+    {
+      "raw_dept_az": "BDU-nun Tarixi Muzeyi",
+      "norm_dept": "bdu-nun tarixi muzeyi",
+      "unit_id": "unit-medeniyyet"
+    },
+    {
+      "raw_dept_az": "Türkologiya kafedrası",
+      "norm_dept": "türkologiya kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Psixologiya kafedrası",
+      "norm_dept": "psixologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Sosiologiya kafedrası",
+      "norm_dept": "sosiologiya kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Üzvi kimya kafedrası",
+      "norm_dept": "üzvi kimya kafedrası",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Filologiya fakültəsi",
+      "norm_dept": "filologiya fakültəsi",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Məzunlarla iş şöbəsi",
+      "norm_dept": "məzunlarla iş şöbəsi",
+      "unit_id": "unit-karyera"
+    },
+    {
+      "raw_dept_az": "Pedaqogika kafedrası",
+      "norm_dept": "pedaqogika kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Doktorantura şöbəsi",
+      "norm_dept": "doktorantura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "raw_dept_az": "Biologiya fakültəsi",
+      "norm_dept": "biologiya fakültəsi",
+      "unit_id": "fac-biologiya"
+    },
+    {
+      "raw_dept_az": "Geologiya fakültəsi",
+      "norm_dept": "geologiya fakültəsi",
+      "unit_id": "fac-geologiya"
+    },
+    {
+      "raw_dept_az": "Coğrafiya fakültəsi",
+      "norm_dept": "coğrafiya fakültəsi",
+      "unit_id": "fac-cografiya"
+    },
+    {
+      "raw_dept_az": "Elmi-təşkilati şöbə",
+      "norm_dept": "elmi-təşkilati şöbə",
+      "unit_id": "unit-elm-innovasiya"
+    },
+    {
+      "raw_dept_az": "Magistratura şöbəsi",
+      "norm_dept": "magistratura şöbəsi",
+      "unit_id": "unit-magistratura"
+    },
+    {
+      "raw_dept_az": "Sosial iş kafedrası",
+      "norm_dept": "sosial iş kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Rus dili kafedrası",
+      "norm_dept": "rus dili kafedrası",
+      "unit_id": "fac-filologiya"
+    },
+    {
+      "raw_dept_az": "Əməliyyat sektoru",
+      "norm_dept": "əməliyyat sektoru",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Təsərrüfat şöbəsi",
+      "norm_dept": "təsərrüfat şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Fəlsəfə kafedrası",
+      "norm_dept": "fəlsəfə kafedrası",
+      "unit_id": "fac-sep"
+    },
+    {
+      "raw_dept_az": "Fizika fakültəsi",
+      "norm_dept": "fizika fakültəsi",
+      "unit_id": "fac-fizika"
+    },
+    {
+      "raw_dept_az": "Tələbə şəhərciyi",
+      "norm_dept": "tələbə şəhərciyi",
+      "unit_id": "unit-humanitar"
+    },
+    {
+      "raw_dept_az": "Kimya fakültəsi",
+      "norm_dept": "kimya fakültəsi",
+      "unit_id": "fac-kimya"
+    },
+    {
+      "raw_dept_az": "Hüquq fakültəsi",
+      "norm_dept": "hüquq fakültəsi",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "raw_dept_az": "Tarix fakültəsi",
+      "norm_dept": "tarix fakültəsi",
+      "unit_id": "fac-tarix"
+    },
+    {
+      "raw_dept_az": "Hüquq klinikası",
+      "norm_dept": "hüquq klinikası",
+      "unit_id": "fac-huquq"
+    },
+    {
+      "raw_dept_az": "Maliyyə şöbəsi",
+      "norm_dept": "maliyyə şöbəsi",
+      "unit_id": "unit-maliyye"
+    },
+    {
+      "raw_dept_az": "Hüquq sektoru",
+      "norm_dept": "hüquq sektoru",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "Sabah mərkəzi",
+      "norm_dept": "sabah mərkəzi",
+      "unit_id": "unit-sabah"
+    },
+    {
+      "raw_dept_az": "Xüsusi şöbə",
+      "norm_dept": "xüsusi şöbə",
+      "unit_id": "unit-rektorluq"
+    },
+    {
+      "raw_dept_az": "Rəhbərlik",
+      "norm_dept": "rəhbərlik",
+      "unit_id": "unit-rektorluq"
+    }
+  ],
+  "qnv_precedents": [
+    {
+      "summary_az": "İşdən azad olunma ilə bağlı",
+      "topic_az": "İşdən azad olunma ilə bağlı",
+      "unit_id": "unit-hr",
+      "sla_tier": "STANDARD_STATUTORY"
+    },
+    {
+      "summary_az": "Məzuniyyət ilə bağlı",
+      "topic_az": "Məzuniyyət ilə bağlı",
+      "unit_id": "unit-hr",
+      "sla_tier": "STANDARD_STATUTORY"
+    },
+    {
+      "summary_az": "İşdən azad olunma",
+      "topic_az": "İşdən azad olunma",
+      "unit_id": "unit-hr",
+      "sla_tier": "STANDARD_STATUTORY"
+    },
+    {
+      "summary_az": "Məzuniyyətlə bağlı",
+      "topic_az": "Məzuniyyətlə bağlı",
+      "unit_id": "unit-hr",
+      "sla_tier": "STANDARD_STATUTORY"
+    }
+  ]
+}

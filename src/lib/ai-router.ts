@@ -1,6 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { z } from 'zod';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   ALL_UNITS,
@@ -12,6 +12,7 @@ import {
 } from './taxonomy';
 import { getRecentRoutingMemory, getSettings, toPlain } from './db';
 import { classifyOffline } from './offline-classifier';
+import { buildInstitutionalDirectoryHint } from './staff-directory';
 import {
   applyM713Lock,
   detectSpecialCategoryM216,
@@ -21,7 +22,7 @@ import {
 } from './security-shield';
 import type { AiProviderTier, AiRoutingOutput, SlaTier } from './types';
 
-const PROMPT_VER = 'v4.3';
+const PROMPT_VER = 'v4.4';
 
 const SLA_ENUM = [
   'IMMEDIATE_24H',
@@ -31,24 +32,100 @@ const SLA_ENUM = [
   'EXTENDED_INVESTIGATION',
 ] as const;
 
-const AiResponseZod = z.object({
-  is_bdu_relevant: z.boolean().nullish().transform((v) => v ?? true),
-  unit_id: z.string().nullish().transform((v) => v ?? 'unit-smis'),
-  secondary_unit_id: z.string().nullish().transform((v) => v ?? null),
-  co_executors: z.array(z.string()).nullish().transform((v) => v ?? []),
-  sla_tier: z.enum(SLA_ENUM).nullish().transform((v) => v ?? 'STANDARD_STATUTORY'),
-  law_article: z.string().nullish().transform((v) => v ?? undefined),
-  confidence: z.number().min(0).max(100).nullish().transform((v) => v ?? 88),
-  evidence_quotes_az: z.array(z.string()).nullish().transform((v) => v ?? []),
-  subject_title_az: z.string().nullish().transform((v) => v ?? ''),
-  summary_az: z.string().nullish().transform((v) => v ?? ''),
-  derkenar_az: z.string().nullish().transform((v) => v ?? ''),
-  handwritten_signature_detected: z.boolean().nullish().transform((v) => v ?? false),
-  transcribed_text: z.string().nullish().transform((v) => v ?? ''),
-  injection_suspected: z.boolean().nullish().transform((v) => v ?? false),
-  special_category_health_detected: z.boolean().nullish().transform((v) => v ?? false),
-  reason_az: z.string().nullish().transform((v) => v ?? ''),
-});
+const SLA_SET = new Set<string>(SLA_ENUM);
+
+function coerceStr(v: unknown, fallback = ''): string {
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) {
+    const joined = v.map((x) => coerceStr(x)).filter((s) => s.trim().length > 0).join('; ');
+    return joined || fallback;
+  }
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (v && typeof v === 'object') {
+    const vals = Object.values(v as Record<string, unknown>)
+      .map((x) => coerceStr(x))
+      .filter((s) => s.trim().length > 0);
+    return vals.join(' — ') || fallback;
+  }
+  return fallback;
+}
+
+function coerceStrArray(v: unknown): string[] {
+  if (Array.isArray(v)) {
+    return v.map((x) => coerceStr(x).trim()).filter(Boolean);
+  }
+  if (typeof v === 'string' && v.trim()) {
+    return [v.trim()];
+  }
+  return [];
+}
+
+function coerceBool(v: unknown, fallback = false): boolean {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 0;
+  if (typeof v === 'string') {
+    const low = v.trim().toLowerCase();
+    if (low === 'true' || low === '1' || low === 'yes' || low === 'bəli') return true;
+    if (low === 'false' || low === '0' || low === 'no' || low === 'xeyr') return false;
+  }
+  return fallback;
+}
+
+function coerceConfidence(v: unknown, fallback = 88): number {
+  let n: number = NaN;
+  if (typeof v === 'number') {
+    n = v;
+  } else if (typeof v === 'string') {
+    const cleaned = v.replace(/%/g, '').replace(/,/g, '.').trim();
+    n = Number(cleaned);
+  }
+  if (!Number.isFinite(n)) return fallback;
+  if (n > 0 && n <= 1) n = n * 100;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function coerceSlaTier(v: unknown): SlaTier {
+  const raw = coerceStr(v).trim();
+  if (SLA_SET.has(raw)) return raw as SlaTier;
+  const up = raw.toUpperCase();
+  if (up.includes('24') || up.includes('IMMEDIATE') || up.includes('10.4')) {
+    return 'IMMEDIATE_24H';
+  }
+  if (up.includes('3D') || up.includes('3_DAY') || up.includes('FORWARD') || up.includes('7.10')) {
+    return 'FORWARDING_3D';
+  }
+  if (up.includes('20') || up.includes('ETHIC') || up.includes('9.2')) {
+    return 'ETHICS_INVESTIGATION_20D';
+  }
+  if (up.includes('30') || up.includes('EXTEND')) {
+    return 'EXTENDED_INVESTIGATION';
+  }
+  return 'STANDARD_STATUTORY';
+}
+
+function runLocalTesseractOcr(imagePaths?: string[]): string {
+  if (!imagePaths || imagePaths.length === 0) return '';
+  const chunks: string[] = [];
+  for (const imgPath of imagePaths.slice(0, 3)) {
+    if (!imgPath || !fs.existsSync(imgPath)) continue;
+    try {
+      const out = execFileSync(
+        '/usr/bin/tesseract',
+        [imgPath, 'stdout', '-l', 'eng', '--psm', '6'],
+        {
+          encoding: 'utf8',
+          timeout: 4500,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }
+      );
+      const cleaned = (out || '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (cleaned.length > 0) chunks.push(cleaned);
+    } catch {
+      // ignore tesseract failure
+    }
+  }
+  return chunks.join('\n\n').trim();
+}
 
 export interface RouteDocumentInput {
   db: DatabaseSync;
@@ -86,6 +163,39 @@ export interface RouteDocumentResult {
   failClosedManualReview?: boolean;
 }
 
+function escapeRawControlCharsInJsonStrings(jsonStr: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < jsonStr.length; i++) {
+    const ch = jsonStr[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        out += '\\r';
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function stripLlmJson(raw: string): string {
   let s = raw.trim();
   s = s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
@@ -96,7 +206,26 @@ function stripLlmJson(raw: string): string {
   if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
     s = s.slice(firstBrace, lastBrace + 1);
   }
-  return s;
+  return escapeRawControlCharsInJsonStrings(s);
+}
+
+function extractGeminiResponseText(data: unknown): string {
+  const candidates = (
+    data as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    }
+  )?.candidates;
+  const parts = candidates?.[0]?.content?.parts ?? [];
+  const nonThought = parts.filter(
+    (p) => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0
+  );
+  if (nonThought.length > 0) {
+    return nonThought[nonThought.length - 1].text!.trim();
+  }
+  const anyText = parts.filter((p) => typeof p.text === 'string' && p.text.trim().length > 0);
+  return anyText.length > 0 ? anyText[anyText.length - 1].text!.trim() : '';
 }
 
 function normalizeAiOutput(
@@ -104,28 +233,39 @@ function normalizeAiOutput(
   fallbackText: string,
   filename: string
 ): AiRoutingOutput {
-  const parsed = AiResponseZod.parse(parsedRaw);
-  const unitId = !parsed.is_bdu_relevant
-    ? 'out-of-scope-spam'
-    : VALID_UNIT_IDS.has(parsed.unit_id)
-      ? parsed.unit_id
-      : classifyOffline(fallbackText, { filename }).unit_id;
+  if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+    throw new Error('LLM output is not a JSON object');
+  }
+  const obj = parsedRaw as Record<string, unknown>;
 
+  const transcribedText = coerceStr(obj.transcribed_text).trim();
+  const effectiveFallbackText = fallbackText.trim() || transcribedText;
+  const isBduRelevant = coerceBool(obj.is_bdu_relevant, true);
+  const rawUnitId = coerceStr(obj.unit_id).trim();
+
+  const unitId = !isBduRelevant
+    ? 'out-of-scope-spam'
+    : VALID_UNIT_IDS.has(rawUnitId)
+      ? rawUnitId
+      : classifyOffline(effectiveFallbackText, { filename }).unit_id;
+
+  const rawSecondary = coerceStr(obj.secondary_unit_id).trim();
   const secondaryUnitId =
-    parsed.secondary_unit_id &&
-    OFFICIAL_UNIT_IDS.has(parsed.secondary_unit_id) &&
-    parsed.secondary_unit_id !== unitId
-      ? parsed.secondary_unit_id
+    rawSecondary && OFFICIAL_UNIT_IDS.has(rawSecondary) && rawSecondary !== unitId
+      ? rawSecondary
       : null;
 
-  const coExecutors = (parsed.co_executors ?? [])
+  const coExecutors = coerceStrArray(obj.co_executors)
     .filter((id) => OFFICIAL_UNIT_IDS.has(id) && id !== unitId)
     .slice(0, 3);
 
-  const slaMeta = getSlaMeta(parsed.sla_tier as SlaTier);
-  const summaryAz = (parsed.summary_az || parsed.subject_title_az || 'Daxil olmuş müraciət').slice(0, 220);
-  const subjectTitleAz = (parsed.subject_title_az || summaryAz || filename).slice(0, 120);
-  const derkenarRaw = parsed.derkenar_az?.trim();
+  const slaTier = coerceSlaTier(obj.sla_tier);
+  const slaMeta = getSlaMeta(slaTier);
+  const rawSummary = coerceStr(obj.summary_az).trim();
+  const rawSubject = coerceStr(obj.subject_title_az).trim();
+  const summaryAz = (rawSummary || rawSubject || 'Daxil olmuş müraciət').slice(0, 320);
+  const subjectTitleAz = (rawSubject || summaryAz || filename).slice(0, 120);
+  const derkenarRaw = coerceStr(obj.derkenar_az).trim();
   const derkenarAz =
     derkenarRaw && derkenarRaw.length >= 12
       ? derkenarRaw.slice(0, 320)
@@ -136,23 +276,30 @@ function normalizeAiOutput(
           slaWorkingDays: slaMeta.working_days,
         });
 
+  const lawArticleRaw = coerceStr(obj.law_article).trim();
+  const reasonRaw = coerceStr(obj.reason_az).trim();
+
   return {
-    is_bdu_relevant: unitId !== 'out-of-scope-spam' && parsed.is_bdu_relevant,
+    is_bdu_relevant: unitId !== 'out-of-scope-spam' && isBduRelevant,
     unit_id: unitId,
     secondary_unit_id: secondaryUnitId,
     co_executors: coExecutors,
     sla_tier: slaMeta.tier,
-    law_article: parsed.law_article || slaMeta.law_article,
-    confidence: Math.max(0, Math.min(100, Math.round(parsed.confidence ?? 88))),
-    evidence_quotes_az: (parsed.evidence_quotes_az ?? []).filter(Boolean).slice(0, 4),
+    law_article: lawArticleRaw || slaMeta.law_article,
+    confidence: coerceConfidence(obj.confidence, 88),
+    evidence_quotes_az: coerceStrArray(obj.evidence_quotes_az).slice(0, 4),
     subject_title_az: subjectTitleAz,
     summary_az: summaryAz,
+    summary_who_az: coerceStr(obj.summary_who_az).trim().slice(0, 140) || undefined,
+    summary_what_az: coerceStr(obj.summary_what_az).trim().slice(0, 220) || undefined,
+    summary_when_az: coerceStr(obj.summary_when_az).trim().slice(0, 140) || undefined,
+    summary_action_az: coerceStr(obj.summary_action_az).trim().slice(0, 200) || undefined,
     derkenar_az: derkenarAz,
-    handwritten_signature_detected: Boolean(parsed.handwritten_signature_detected),
-    transcribed_text: parsed.transcribed_text ?? '',
-    injection_suspected: Boolean(parsed.injection_suspected),
-    special_category_health_detected: Boolean(parsed.special_category_health_detected),
-    reason_az: (parsed.reason_az || 'Mətn analizinə əsasən aidiyyəti bölmə seçildi').slice(0, 220),
+    handwritten_signature_detected: coerceBool(obj.handwritten_signature_detected, false),
+    transcribed_text: transcribedText,
+    injection_suspected: coerceBool(obj.injection_suspected, false),
+    special_category_health_detected: coerceBool(obj.special_category_health_detected, false),
+    reason_az: (reasonRaw || 'Mətn analizinə əsasən aidiyyəti bölmə seçildi').slice(0, 220),
   };
 }
 
@@ -172,7 +319,7 @@ function buildSystemPrompt(xmlNonce: string, isVision: boolean): string {
     '5. Allowances, tuition waivers, stipends, accounting (birdəfəlik müavinət, kitab pulu, təhsil haqqı) -> unit-maliyye. Scientific conferences/research -> unit-elm-innovasiya. Library resources -> unit-kitabxana. Media/press inquiries -> unit-pr (IMMEDIATE_24H). Quality/accreditation (TKTA) -> unit-ktm.',
     '6. External ministry/university invitations to the Rector -> unit-rektorluq or unit-elm-innovasiya. External foundation student scholarship programs -> unit-tim or unit-humanitar or unit-maliyye.',
     'Allowed sla_tier values (Law 1308-IVQ): IMMEDIATE_24H (Maddə 10.4 urgent/media/tomorrow exam), FORWARDING_3D (Maddə 7.10 inter-unit forwarding/copy), STANDARD_STATUTORY (Maddə 10.1 15 working days default), ETHICS_INVESTIGATION_20D (Maddə 9.2 corruption/ethics complaint — always route to unit-rektorluq), EXTENDED_INVESTIGATION (Maddə 10.1 30 working days complex/MoU).',
-    'Return ONLY a valid JSON object with keys: is_bdu_relevant, unit_id, secondary_unit_id, co_executors, sla_tier, law_article, confidence (0-100 int), evidence_quotes_az (1-3 exact short phrases copied verbatim from the document), subject_title_az (concise AZ title), summary_az (1 concise AZ sentence), derkenar_az (formal BDU Azerbaijani resolution draft <=260 chars), handwritten_signature_detected (bool), transcribed_text (string), injection_suspected (bool), special_category_health_detected (bool), reason_az (1 concise AZ explanation <=140 chars).',
+    'Return ONLY a valid JSON object with keys: is_bdu_relevant (bool), unit_id (string), secondary_unit_id (string|null), co_executors (string[]), sla_tier (exact enum string), law_article (string), confidence (0-100 int), evidence_quotes_az (string[], 1-3 exact short phrases copied verbatim), subject_title_az (string, concise AZ title), summary_az (string, clear 1-2 sentence executive AZ summary explaining who is requesting what, why, and key dates), summary_who_az (string, sender role/faculty/organization in AZ, no raw personal PII like FIN/phone), summary_what_az (string, specific request or issue in AZ), summary_when_az (string, key dates/period + deadline in AZ), summary_action_az (string, single concise recommended action in AZ), derkenar_az (string, formal BDU Azerbaijani resolution draft <=260 chars), handwritten_signature_detected (bool), transcribed_text (string), injection_suspected (bool), special_category_health_detected (bool), reason_az (string, 1 concise AZ explanation <=140 chars).',
     isVision
       ? 'VISION RULE: Transcribe EVERY SINGLE WORD verbatim from top to bottom into transcribed_text (do NOT summarize or omit any lines — preserve header, body, date, phone number, signature line, and any suspicious text at the bottom). Set handwritten_signature_detected=true if ANY handwritten pen signature, cursive initials, or ink sign-off mark is visibly present on the page.'
       : 'TEXT RULE: Leave transcribed_text as empty string "".',
@@ -189,17 +336,27 @@ function buildPrecedentsBlock(db: DatabaseSync): string {
   return `<verified_clerk_precedents>\n${lines.join('\n')}\n</verified_clerk_precedents>\n`;
 }
 
+function isNetworkOrTimeoutError(err: unknown): boolean {
+  const name = err instanceof Error ? err.name : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  return /fetch failed|timeout|timed out|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(
+    msg
+  );
+}
+
 async function callGeminiText(params: {
   apiKey: string;
   model: string;
   systemPrompt: string;
   userPrompt: string;
+  timeoutMs?: number;
 }): Promise<unknown> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(9500),
+    signal: AbortSignal.timeout(Math.max(1500, Math.min(11000, params.timeoutMs ?? 11000))),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: params.systemPrompt }] },
       contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
@@ -212,10 +369,8 @@ async function callGeminiText(params: {
   if (!res.ok) {
     throw new Error(`Gemini ${params.model} HTTP ${res.status}`);
   }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  const data = await res.json();
+  const text = extractGeminiResponseText(data);
   if (!text) throw new Error(`Gemini ${params.model} empty response`);
   return JSON.parse(stripLlmJson(text));
 }
@@ -226,8 +381,9 @@ async function callGeminiVision(params: {
   systemPrompt: string;
   userPrompt: string;
   imagePaths: string[];
+  timeoutMs?: number;
 }): Promise<unknown> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
   const parts: Array<Record<string, unknown>> = [{ text: params.userPrompt }];
   for (const p of params.imagePaths.slice(0, 3)) {
     if (fs.existsSync(p)) {
@@ -238,7 +394,7 @@ async function callGeminiVision(params: {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(18000),
+    signal: AbortSignal.timeout(Math.max(2000, Math.min(18000, params.timeoutMs ?? 18000))),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: params.systemPrompt }] },
       contents: [{ role: 'user', parts }],
@@ -251,10 +407,8 @@ async function callGeminiVision(params: {
   if (!res.ok) {
     throw new Error(`Gemini Vision ${params.model} HTTP ${res.status}`);
   }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  const data = await res.json();
+  const text = extractGeminiResponseText(data);
   if (!text) throw new Error(`Gemini Vision empty response`);
   return JSON.parse(stripLlmJson(text));
 }
@@ -265,6 +419,7 @@ async function callCloudflareText(params: {
   model: string;
   systemPrompt: string;
   userPrompt: string;
+  timeoutMs?: number;
 }): Promise<unknown> {
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(params.accountId)}/ai/run/${params.model}`;
   const res = await fetch(url, {
@@ -273,7 +428,7 @@ async function callCloudflareText(params: {
       'content-type': 'application/json',
       authorization: `Bearer ${params.apiToken}`,
     },
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(Math.max(1500, Math.min(10000, params.timeoutMs ?? 10000))),
     body: JSON.stringify({
       messages: [
         { role: 'system', content: params.systemPrompt },
@@ -305,6 +460,7 @@ async function callCloudflareVision(params: {
   systemPrompt: string;
   userPrompt: string;
   imagePaths: string[];
+  timeoutMs?: number;
 }): Promise<unknown> {
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(params.accountId)}/ai/run/${params.model}`;
   const contentParts: Array<Record<string, unknown>> = [
@@ -325,7 +481,7 @@ async function callCloudflareVision(params: {
       'content-type': 'application/json',
       authorization: `Bearer ${params.apiToken}`,
     },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(Math.max(2000, Math.min(14000, params.timeoutMs ?? 14000))),
     body: JSON.stringify({
       messages: [
         { role: 'system', content: params.systemPrompt },
@@ -503,16 +659,47 @@ export async function routeDocumentWithCascade(
       }
     }
 
-    const offline = classifyOffline(
-      input.processingChannel === 'B'
+    const localM216Ocr =
+      input.processingChannel === 'B' && (input.extractedTextOriginal || '').trim().length < 15
+        ? runLocalTesseractOcr(input.visionImagePaths)
+        : '';
+    const m216TextForLocal = localM216Ocr
+      ? maskPiiLocal(localM216Ocr).maskedText
+      : input.processingChannel === 'B'
         ? input.maskedText
-        : input.maskedText || input.originalFilename,
-      {
-        filename: input.originalFilename,
-        isScan: input.processingChannel === 'B',
+        : input.maskedText || input.originalFilename;
+    const offline = classifyOffline(m216TextForLocal, {
+      filename: input.originalFilename,
+      isScan: input.processingChannel === 'B',
+      m216Triggered: true,
+    });
+    if (input.processingChannel === 'B' && localM216Ocr) {
+      const finalized = finalizeChannelBResult({
+        input,
+        output: {
+          ...offline,
+          transcribed_text: localM216Ocr,
+          special_category_health_detected: true,
+          reason_az: 'Maddə 2.1.6 tibbi/psixoloji kateqoriya — yalnız lokal OCR + təsnifat (0 bayt buluda)',
+        },
+        providerTier: 'blocked_m216',
+        modelUsed: 'local-m216-shield',
+        latencyMs: Date.now() - t0,
+        lastAiPayload: {
+          blocked: true,
+          law: 'Qanun 998-IIIQ Maddə 2.1.6',
+          cloud_bytes_sent: 0,
+          local_ocr: 'tesseract',
+          filename: '[LOKALDA SAXLANILIB]',
+          message: 'Xüsusi kateqoriyalı fərdi məlumat buluda göndərilmədi.',
+        },
+      });
+      return {
+        ...finalized,
         m216Triggered: true,
-      }
-    );
+        confidential: true,
+      };
+    }
     const lock = applyM713Lock({
       text: input.extractedTextOriginal,
       slaTier: offline.sla_tier,
@@ -576,10 +763,40 @@ export async function routeDocumentWithCascade(
         // Strict on-prem MUST fail closed — never silently fall back to external cloud!
       }
     }
-    const offline = classifyOffline(input.maskedText, {
+    const localOnPremOcr =
+      (input.extractedTextOriginal || '').trim().length < 15
+        ? runLocalTesseractOcr(input.visionImagePaths)
+        : '';
+    const offline = classifyOffline(localOnPremOcr || input.maskedText, {
       filename: input.originalFilename,
       isScan: true,
     });
+    if (localOnPremOcr) {
+      const finalized = finalizeChannelBResult({
+        input,
+        output: {
+          ...offline,
+          transcribed_text: localOnPremOcr,
+          confidence: Math.min(offline.confidence, 72),
+          reason_az:
+            'Skanlar yalnız BDU daxili serveri üçün kilidlənib — lokal Tesseract OCR ilə oxundu (0 bayt buluda)',
+        },
+        providerTier: 'local_ollama',
+        modelUsed: 'strict-onprem-local-ocr',
+        latencyMs: Date.now() - t0,
+        lastAiPayload: {
+          blocked: true,
+          strict_onprem_scans: true,
+          local_ocr: 'tesseract',
+          cloud_bytes_sent: 0,
+          filename: '[LOKALDA SAXLANILIB]',
+        },
+      });
+      return {
+        ...finalized,
+        failClosedManualReview: false,
+      };
+    }
     return {
       output: {
         ...offline,
@@ -605,17 +822,38 @@ export async function routeDocumentWithCascade(
     };
   }
 
-  // Gate 4: Offline Simulation Mode -> Tier 3 Deterministic Classifier
+  // Gate 4: Offline Simulation Mode -> Tier 3 Deterministic Classifier (+ local Tesseract OCR for scans)
   if (offlineSim) {
+    const localSimOcr =
+      input.processingChannel === 'B' && (input.extractedTextOriginal || '').trim().length < 15
+        ? runLocalTesseractOcr(input.visionImagePaths)
+        : '';
     const offline = classifyOffline(
-      input.processingChannel === 'B'
-        ? input.maskedText
-        : input.maskedText || input.originalFilename,
+      localSimOcr
+        ? localSimOcr
+        : input.processingChannel === 'B'
+          ? input.maskedText
+          : input.maskedText || input.originalFilename,
       {
         filename: input.originalFilename,
         isScan: input.processingChannel === 'B',
       }
     );
+    if (input.processingChannel === 'B' && localSimOcr) {
+      return finalizeChannelBResult({
+        input,
+        output: { ...offline, transcribed_text: localSimOcr },
+        providerTier: 'tier3_offline',
+        modelUsed: 'local-tesseract-ocr-v1',
+        latencyMs: Date.now() - t0,
+        lastAiPayload: {
+          offline_simulation: true,
+          local_ocr: 'tesseract',
+          filename: '[LOKALDA SAXLANILIB]',
+          masked_text: maskPiiLocal(localSimOcr).maskedText.slice(0, 500),
+        },
+      });
+    }
     const lock = applyM713Lock({
       text: input.extractedTextOriginal,
       slaTier: offline.sla_tier,
@@ -737,9 +975,10 @@ export async function routeDocumentWithCascade(
 
   const systemPrompt = buildSystemPrompt(input.xmlNonce, isVision);
   const precedents = buildPrecedentsBlock(input.db);
+  const dirHints = buildInstitutionalDirectoryHint(input.extractedTextOriginal || input.maskedText);
   const userPrompt = isVision
-    ? `FILE_META: { id: "${input.docId}.jpg", channel: "B", exif_stripped: true }\n${precedents}Analyze the attached scanned/photographed document image(s). Transcribe all visible text faithfully into transcribed_text and classify strictly per BDU rules.${input.maskedText.trim().length > 0 ? `\n${input.xmlWrapped}` : ''}`
-    : `FILE_META: { id: "${input.docId}", channel: "A", signature_hint: "${input.signatureHint}" }\n${precedents}${input.xmlWrapped}`;
+    ? `FILE_META: { id: "${input.docId}.jpg", channel: "B", exif_stripped: true }\n${precedents}${dirHints}Analyze the attached scanned/photographed document image(s). Transcribe all visible text faithfully into transcribed_text and classify strictly per BDU rules.${input.maskedText.trim().length > 0 ? `\n${input.xmlWrapped}` : ''}`
+    : `FILE_META: { id: "${input.docId}", channel: "A", signature_hint: "${input.signatureHint}" }\n${precedents}${dirHints}${input.xmlWrapped}`;
 
   const geminiKeys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_BACKUP].filter(
     (k): k is string => Boolean(k && k.trim().length > 10)
@@ -751,27 +990,48 @@ export async function routeDocumentWithCascade(
   let providerTier: AiProviderTier = 'tier3_offline';
   let modelUsed = 'local-az-classifier-v1';
 
-  // Tier 1: Google AI Studio
+  // Hard overall cascade deadline (14s text / 22s vision) so bad venue Wi-Fi never hangs for 68–147s
+  const cascadeDeadline = Date.now() + (isVision ? 22_000 : 14_000);
+  const remainingMs = () => cascadeDeadline - Date.now();
+
+  // Tier 1: Google AI Studio (Multi-Model Vision & Text Cascade)
   if (isVision) {
-    const visionModel = process.env.GEMINI_MODEL_VISION || 'gemini-3-flash-preview';
-    for (const apiKey of geminiKeys) {
-      try {
-        rawResult = await callGeminiVision({
-          apiKey,
-          model: visionModel,
-          systemPrompt,
-          userPrompt,
-          imagePaths: input.visionImagePaths ?? [],
-        });
-        providerTier = 'tier1_gemini';
-        modelUsed = visionModel;
-        break;
-      } catch {
-        // try next key / tier
+    const visionModels = Array.from(
+      new Set([
+        process.env.GEMINI_MODEL_VISION || 'gemini-3-flash-preview',
+        process.env.GEMINI_MODEL_PRIMARY || 'gemini-3.5-flash-lite',
+        process.env.GEMINI_MODEL_SECONDARY || 'gemini-3.1-flash-lite',
+      ])
+    );
+    outerVision: for (const visionModel of visionModels) {
+      for (const apiKey of geminiKeys) {
+        const rem = remainingMs();
+        if (rem < 2000) break outerVision;
+        try {
+          rawResult = await callGeminiVision({
+            apiKey,
+            model: visionModel,
+            systemPrompt,
+            userPrompt,
+            imagePaths: input.visionImagePaths ?? [],
+            timeoutMs: rem,
+          });
+          providerTier = 'tier1_gemini';
+          modelUsed = visionModel;
+          break outerVision;
+        } catch (err) {
+          console.warn(
+            '[ai-router] vision attempt failed:',
+            visionModel,
+            err instanceof Error ? err.message : err
+          );
+          // On network/timeout outage, don't waste budget repeating the same unreachable provider
+          if (isNetworkOrTimeoutError(err)) break outerVision;
+        }
       }
     }
     // Tier 2: Cloudflare Vision
-    if (!rawResult && cfAccount && cfToken) {
+    if (!rawResult && cfAccount && cfToken && remainingMs() >= 2000) {
       const cfVisionModel =
         process.env.CLOUDFLARE_MODEL_VISION || '@cf/meta/llama-4-scout-17b-16e-instruct';
       try {
@@ -782,11 +1042,16 @@ export async function routeDocumentWithCascade(
           systemPrompt,
           userPrompt,
           imagePaths: input.visionImagePaths ?? [],
+          timeoutMs: remainingMs(),
         });
         providerTier = 'tier2_cloudflare';
         modelUsed = cfVisionModel;
-      } catch {
-        // fall to offline
+      } catch (err) {
+        console.warn(
+          '[ai-router] cloudflare vision failed:',
+          cfVisionModel,
+          err instanceof Error ? err.message : err
+        );
       }
     }
   } else {
@@ -796,23 +1061,34 @@ export async function routeDocumentWithCascade(
     ];
     outerGemini: for (const model of textModels) {
       for (const apiKey of geminiKeys) {
+        const rem = remainingMs();
+        if (rem < 1500) break outerGemini;
         try {
-          rawResult = await callGeminiText({ apiKey, model, systemPrompt, userPrompt });
+          rawResult = await callGeminiText({
+            apiKey,
+            model,
+            systemPrompt,
+            userPrompt,
+            timeoutMs: rem,
+          });
           providerTier = 'tier1_gemini';
           modelUsed = model;
           break outerGemini;
-        } catch {
-          // try backup key or secondary model
+        } catch (err) {
+          if (isNetworkOrTimeoutError(err)) break outerGemini;
+          // otherwise (e.g. HTTP 429/403) try backup key or secondary model
         }
       }
     }
     // Tier 2: Cloudflare Text
-    if (!rawResult && cfAccount && cfToken) {
+    if (!rawResult && cfAccount && cfToken && remainingMs() >= 1500) {
       const cfModels = [
         process.env.CLOUDFLARE_MODEL_PRIMARY || '@cf/qwen/qwen3.8-27b',
         process.env.CLOUDFLARE_MODEL_FALLBACK || '@cf/mistralai/mistral-small-3.1-24b-instruct',
       ];
       for (const model of cfModels) {
+        const rem = remainingMs();
+        if (rem < 1500) break;
         try {
           rawResult = await callCloudflareText({
             accountId: cfAccount,
@@ -820,11 +1096,13 @@ export async function routeDocumentWithCascade(
             model,
             systemPrompt,
             userPrompt,
+            timeoutMs: rem,
           });
           providerTier = 'tier2_cloudflare';
           modelUsed = model;
           break;
-        } catch {
+        } catch (err) {
+          if (isNetworkOrTimeoutError(err)) break;
           // try next CF model
         }
       }
@@ -844,28 +1122,50 @@ export async function routeDocumentWithCascade(
           )
           .run(cacheKey, modelUsed, JSON.stringify(output), new Date().toISOString());
       }
-    } catch (zodErr) {
-      console.warn('[ai-router] normalizeAiOutput fallback:', zodErr instanceof Error ? zodErr.message : zodErr);
+    } catch (normErr) {
+      console.warn(
+        '[ai-router] normalizeAiOutput fallback:',
+        normErr instanceof Error ? normErr.message : normErr
+      );
+      const rescuedTranscript =
+        rawResult && typeof rawResult === 'object'
+          ? coerceStr((rawResult as Record<string, unknown>).transcribed_text).trim()
+          : '';
+      const fallbackOcr =
+        rescuedTranscript ||
+        (isVision && (input.extractedTextOriginal || '').trim().length < 15
+          ? runLocalTesseractOcr(input.visionImagePaths)
+          : '');
       output = classifyOffline(
-        isVision ? input.maskedText : input.maskedText || input.originalFilename,
+        fallbackOcr || (isVision ? input.maskedText : input.maskedText || input.originalFilename),
         {
           filename: input.originalFilename,
           isScan: isVision,
         }
       );
+      if (fallbackOcr && !output.transcribed_text) {
+        output.transcribed_text = fallbackOcr;
+      }
       providerTier = 'tier3_offline';
-      modelUsed = 'local-az-classifier-v1';
+      modelUsed = fallbackOcr ? 'local-tesseract-ocr-v1' : 'local-az-classifier-v1';
     }
   } else {
+    const localOcrText =
+      isVision && (input.extractedTextOriginal || '').trim().length < 15
+        ? runLocalTesseractOcr(input.visionImagePaths)
+        : '';
     output = classifyOffline(
-      isVision ? input.maskedText : input.maskedText || input.originalFilename,
+      localOcrText || (isVision ? input.maskedText : input.maskedText || input.originalFilename),
       {
         filename: input.originalFilename,
         isScan: isVision,
       }
     );
+    if (localOcrText && !output.transcribed_text) {
+      output.transcribed_text = localOcrText;
+    }
     providerTier = 'tier3_offline';
-    modelUsed = 'local-az-classifier-v1';
+    modelUsed = localOcrText ? 'local-tesseract-ocr-v1' : 'local-az-classifier-v1';
   }
 
   if (isVision) {
@@ -964,10 +1264,8 @@ function finalizeChannelBResult(params: {
     ? postInj.reasonAz || 'Kağız üzərində süni intellekti çaşdıran mətn aşkarlandı'
     : null;
 
-  // Post-OCR local PII masking before saving!
+  // Post-OCR local PII masking for masked_text/cloud payload ONLY (never mask clerk-facing summary/derkenar!)
   const maskedOcr = maskPiiLocal(rawOcr);
-  const maskedSummary = maskPiiLocal(output.summary_az).maskedText;
-  const maskedDerkenar = maskPiiLocal(output.derkenar_az).maskedText;
 
   return {
     output: {
@@ -976,10 +1274,10 @@ function finalizeChannelBResult(params: {
       co_executors: injectionDetected ? [] : lock.coExecutors,
       sla_tier: lock.slaTier,
       law_article: getSlaMeta(lock.slaTier).law_article,
-      summary_az: maskedSummary,
+      summary_az: output.summary_az,
       derkenar_az: lock.locked
         ? buildAutoDerkenarAz({ unitId: 'unit-rektorluq', slaWorkingDays: 20, m713Lock: true })
-        : maskedDerkenar,
+        : output.derkenar_az,
       injection_suspected: injectionDetected,
       reason_az: injectionDetected && injectionReason ? injectionReason : output.reason_az,
     },

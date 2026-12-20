@@ -10,6 +10,7 @@ import {
   getSlaMeta,
   getUnitNameAz,
 } from './taxonomy';
+import { matchStaffAndSubdepartments } from './staff-directory';
 import type { AiRoutingOutput, ExecutionType, SlaTier } from './types';
 
 interface WeightedKeyword {
@@ -312,8 +313,8 @@ const UNIT_RULES: UnitRule[] = [
     unitId: 'unit-itm',
     defaultSubjectAz: 'İT Mərkəzi və SEMS texniki dəstək müraciəti',
     keywords: [
-      { pattern: /informasiya\s+texnologiyaları\s+mərkəz[\p{L}\p{N}_]*/giu, weight: 8.0, label: 'İT Mərkəzi' },
-      { pattern: /(?<![\p{L}\p{N}_])(?:sems(?![\p{L}\p{N}_])|parol[\p{L}\p{N}_]*|şifrə\s+bərpa[\p{L}\p{N}_]*|elektron\s+kabinet[\p{L}\p{N}_]*|kibertəhlükəsizlik\s+insident[\p{L}\p{N}_]*|sistem\s+xətası|portal\s+giriş)(?![\p{L}\p{N}_])/giu, weight: 8.0, label: 'SEMS və elektron kabinet' },
+      { pattern: /informasiya\s+texnologiyalar[ıi]\s+m[əe]rk[əe]z[\p{L}\p{N}_]*/giu, weight: 8.5, label: 'İT Mərkəzi' },
+      { pattern: /(?<![\p{L}\p{N}_])(?:sems(?![\p{L}\p{N}_])|parol[\p{L}\p{N}_]*|[şs]ifr[əe]\s+b[əe]rpa[\p{L}\p{N}_]*|elektron\s+kabinet[\p{L}\p{N}_]*|bloklan[ıi]b|kibert[əe]hl[üu]k[əe]sizlik\s+insident[\p{L}\p{N}_]*|sistem\s+x[əe]tas[ıi]|portal\s+giri[şs])(?![\p{L}\p{N}_])/giu, weight: 8.5, label: 'SEMS və elektron kabinet' },
       { pattern: /(?<![\p{L}\p{N}_])(?:password\s+reset|portal\s+login|cybersecurity\s+incident|technical\s+support|it\s+center)(?![\p{L}\p{N}_])/giu, weight: 7.2, label: 'IT support' },
       { pattern: /(?<![\p{L}\p{N}_])(?:сброс\s+пароля|личный\s+кабинет|техническая\s+поддержка|кибербезопасность)(?![\p{L}\p{N}_])/giu, weight: 7.2, label: 'ИТ поддержка' },
     ],
@@ -477,7 +478,7 @@ function determineSlaTier(text: string, primaryUnitId: string): SlaTier {
   }
 
   if (
-    /(?<![\p{L}\p{N}_])(?:sabahkı\s+imtahan|bugünkü\s+imtahan|24\s+saat|dərhal|təcili\s+cavab|urgent|немедленно|срочно)(?![\p{L}\p{N}_])/iu.test(
+    /(?<![\p{L}\p{N}_])(?:sabahk[ıi]\s+imtahan|sabah\s+saat|sabah[\p{L}\p{N}_]*[\s\S]{0,45}imtahan|bug[üu]nk[üu]\s+imtahan|24\s+saat|d[əe]rhal|t[əe]cili\s+cavab|t[əe]cili\s+[şs]ifr[əe]|t[əe]cili\s+b[əe]rpa|imtahan\s+ota[ğg][ıi]n[ıi]\s+g[öo]r[əe]\s+bilmir|urgent|немедленно|срочно)(?![\p{L}\p{N}_])/iu.test(
       norm
     )
   ) {
@@ -638,6 +639,25 @@ export function classifyOffline(
     }
 
     unitScores.set(rule.unitId, { score, matchedPatterns, labels, rule });
+  }
+
+  // Boost canonical units matched via BDU 306-staff / 170-subdepartment Excel directory
+  // (avoid boosting an employee's own faculty over HR for explicit staff leave/resignation petitions)
+  const hrRuleScore = unitScores.get('unit-hr')?.score ?? 0;
+  const isClearHrPetition = hrRuleScore >= 7.5;
+  const dirSignals = matchStaffAndSubdepartments(rawText);
+  for (const sig of dirSignals) {
+    const bucket = unitScores.get(sig.unitId);
+    if (!bucket) continue;
+    if (isClearHrPetition && sig.unitId.startsWith('fac-') && !sig.isAddressee) {
+      // Still allow as secondary/co-executor context without beating HR
+      bucket.score += Math.min(2.0, sig.weight * 0.45);
+    } else {
+      bucket.score += sig.weight;
+    }
+    if (!bucket.labels.includes(sig.labelAz)) {
+      bucket.labels.push(sig.labelAz);
+    }
   }
 
   const ranked = Array.from(unitScores.values()).sort((a, b) => b.score - a.score);

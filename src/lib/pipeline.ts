@@ -5,7 +5,7 @@ import {
   getSlaMeta,
 } from './taxonomy';
 import { appendAuditLog } from './audit';
-import { enrichDocument, getSettings, setSetting, toPlain } from './db';
+import { enrichDocument, getSettings, runWithBusyRetry, setSetting, toPlain } from './db';
 import { extractDocumentFromBuffer } from './ingest';
 import { routeDocumentWithCascade, type RouteDocumentResult } from './ai-router';
 import { classifyOffline } from './offline-classifier';
@@ -16,6 +16,7 @@ import {
   maskPiiLocal,
   namesConflict,
   scanPromptInjection,
+  unmaskTextForClerk,
 } from './security-shield';
 import type {
   DocFolder,
@@ -33,7 +34,7 @@ export async function processAndStoreDocument(params: {
   buffer: Buffer;
   originalFilename: string;
   mimeType?: string;
-  sourceChannel: 'web_upload' | 'mobile_scan' | 'api_upload';
+  sourceChannel: 'web_upload' | 'mobile_scan' | 'api_upload' | 'email_inbound';
 }): Promise<DocumentSummary> {
   const { db, buffer, originalFilename, mimeType, sourceChannel } = params;
   const now = new Date().toISOString();
@@ -60,7 +61,7 @@ export async function processAndStoreDocument(params: {
     db.prepare(
       `INSERT INTO documents (
         id, reg_number, subject_title, original_filename, stored_file_path, preview_image_path,
-        mime_type, source_channel, processing_channel, file_sha256, page_count, attachments_json,
+        mime_type, source_channel, processing_channel, file_sha256, file_size_bytes, page_count, attachments_json, attachment_files_json,
         extracted_text_original, extracted_text_masked, last_ai_payload_json,
         folder, status, ai_provider_tier, ai_model_used, ai_latency_ms,
         ai_suggested_unit_id, ai_secondary_unit_id, ai_confidence, evidence_quotes_json,
@@ -71,7 +72,7 @@ export async function processAndStoreDocument(params: {
         injection_detected, injection_reason, quarantine_released, duplicate_of_doc_id,
         repeat_appeal_of_doc_id, operator_override, created_at, updated_at
       ) VALUES (
-        ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         'inbox', 'needs_manual_review', 'tier3_offline', 'corrupt-file-guard', 1,
         'unit-smis', NULL, 0, '[]', ?, ?, 'unit-smis', '[]', 'STANDARD_STATUTORY', 15,
         'Maddə 10.1', ?, 'İcra üçün', 1, ?,
@@ -87,8 +88,10 @@ export async function processAndStoreDocument(params: {
       sourceChannel,
       ingested.processingChannel,
       ingested.fileSha256,
+      ingested.fileSizeBytes,
       ingested.pageCount,
       JSON.stringify(ingested.attachments),
+      JSON.stringify(ingested.attachmentFiles),
       ingested.corruptWarningAz,
       ingested.corruptWarningAz,
       JSON.stringify({ blocked: true, reason: ingested.corruptWarningAz }),
@@ -348,38 +351,60 @@ export async function processAndStoreDocument(params: {
       ? 'Cavab hazırlanmalı'
       : 'İcra üçün';
 
-  const derkenarAz =
+  // De-mask local clerk-facing fields so [AD_1]/[FIN_1] NEVER leak into Qısa xülasə or Dərkənar
+  // (extracted_text_masked and last_ai_payload_json remain 100% masked!)
+  const cleanSummaryAz = unmaskTextForClerk(routed.output.summary_az, finalPiiItems);
+  const cleanReasonAz = unmaskTextForClerk(routed.output.reason_az, finalPiiItems);
+  const derkenarAz = unmaskTextForClerk(
     routed.output.derkenar_az?.trim() ||
-    buildAutoDerkenarAz({
-      unitId: routed.output.unit_id,
-      coExecutors: routed.output.co_executors,
-      summaryAz: routed.output.summary_az,
-      slaWorkingDays: slaMeta.working_days,
-      executionType,
-      m713Lock: routed.m713Locked,
-    });
+      buildAutoDerkenarAz({
+        unitId: routed.output.unit_id,
+        coExecutors: routed.output.co_executors,
+        summaryAz: cleanSummaryAz,
+        slaWorkingDays: slaMeta.working_days,
+        executionType,
+        m713Lock: routed.m713Locked,
+      }),
+    finalPiiItems
+  );
 
-  const subjectTitle =
+  const subjectTitle = unmaskTextForClerk(
     routed.output.subject_title_az?.trim() ||
-    routed.output.summary_az?.slice(0, 72) ||
-    originalFilename;
+      cleanSummaryAz?.slice(0, 72) ||
+      originalFilename,
+    finalPiiItems
+  );
+
+  const summaryBriefPayload =
+    routed.output.summary_who_az ||
+    routed.output.summary_what_az ||
+    routed.output.summary_when_az ||
+    routed.output.summary_action_az
+      ? JSON.stringify({
+          headline_az: cleanSummaryAz,
+          who_az: unmaskTextForClerk(routed.output.summary_who_az, finalPiiItems),
+          what_az: unmaskTextForClerk(routed.output.summary_what_az, finalPiiItems),
+          when_az: unmaskTextForClerk(routed.output.summary_when_az, finalPiiItems),
+          action_az: unmaskTextForClerk(routed.output.summary_action_az, finalPiiItems),
+        })
+      : null;
 
   db.prepare(
     `INSERT INTO documents (
       id, reg_number, subject_title, original_filename, stored_file_path, preview_image_path,
-      mime_type, source_channel, processing_channel, file_sha256, page_count, attachments_json,
+      mime_type, source_channel, processing_channel, file_sha256, file_size_bytes, page_count, attachments_json, attachment_files_json,
       extracted_text_original, extracted_text_masked, last_ai_payload_json,
       folder, status, ai_provider_tier, ai_model_used, ai_latency_ms,
       ai_suggested_unit_id, ai_secondary_unit_id, ai_confidence, evidence_quotes_json,
-      reason_az, summary_az, final_unit_id, co_executors_json, sla_tier, sla_working_days,
+      reason_az, summary_az, summary_brief_json, final_unit_id, co_executors_json, sla_tier, sla_working_days,
       sla_law_article, due_date_iso, execution_type, controlled, derkenar_az,
       signature_status, signature_issuer, signature_is_test_ca, pii_count,
       special_category_m216, m713_conflict_lock, m713_blocked_unit_id, confidential,
       injection_detected, injection_reason, quarantine_released, duplicate_of_doc_id,
       repeat_appeal_of_doc_id, operator_override, fraud_risk_level, fraud_flags_json, created_at, updated_at
     ) VALUES (
-      ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
       0, ?, ?, 0, ?, ?, ?, ?
     )`
@@ -393,8 +418,10 @@ export async function processAndStoreDocument(params: {
     sourceChannel,
     ingested.processingChannel,
     ingested.fileSha256,
+    ingested.fileSizeBytes,
     ingested.pageCount,
     JSON.stringify(ingested.attachments),
+    JSON.stringify(ingested.attachmentFiles),
     finalOriginalText,
     finalMaskedText,
     JSON.stringify(routed.lastAiPayload),
@@ -407,8 +434,9 @@ export async function processAndStoreDocument(params: {
     routed.output.secondary_unit_id,
     safeConfidence,
     JSON.stringify(routed.output.evidence_quotes_az),
-    routed.output.reason_az,
-    routed.output.summary_az,
+    cleanReasonAz,
+    cleanSummaryAz,
+    summaryBriefPayload,
     routed.output.unit_id,
     JSON.stringify(routed.output.co_executors),
     slaMeta.tier,
@@ -479,10 +507,18 @@ export async function processAndStoreDocument(params: {
     },
   });
 
-  // Safe Auto-Route ONLY if explicitly enabled in Settings AND passes ALL safety invariants!
+  // Safe Auto-Route ONLY for newly arriving documents AFTER auto_route_enabled was turned on,
+  // and ONLY if ALL mandatory safety invariants pass!
   const settings = getSettings(db);
+  const autoRouteMinConfidence = Math.min(
+    98,
+    Math.max(70, Number(settings.auto_route_min_confidence || '85') || 85)
+  );
+  const autoRouteRequireSig = settings.auto_route_require_signature === 'true';
+  const autoRouteEnabledAt = (settings.auto_route_enabled_at || '').trim();
   const canAutoRoute =
     settings.auto_route_enabled === 'true' &&
+    (!autoRouteEnabledAt || now >= autoRouteEnabledAt) &&
     folder === 'inbox' &&
     status === 'pending_review' &&
     fraudFlags.length === 0 &&
@@ -490,65 +526,71 @@ export async function processAndStoreDocument(params: {
     !routed.m216Triggered &&
     !routed.m713Locked &&
     !routed.confidential &&
-    finalSigStatus !== 'none_detected' &&
     finalSigStatus !== 'sig_tampered_or_partial' &&
-    safeConfidence >= 88 &&
+    (!autoRouteRequireSig || finalSigStatus !== 'none_detected') &&
+    safeConfidence >= autoRouteMinConfidence &&
     !isSpam;
 
   if (canAutoRoute) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const seqRow = toPlain<{ value: string }>(
-        db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
-      );
-      let nextSeq = Number(seqRow?.value || '4182') + 1;
-      if (!Number.isFinite(nextSeq) || nextSeq < 1) {
-        nextSeq = 4183;
-      }
-      while (
-        db
-          .prepare('SELECT 1 FROM documents WHERE reg_number = ? LIMIT 1')
-          .get(`VM-${nextSeq}`)
-      ) {
-        nextSeq += 1;
-      }
-      const regNumber = `VM-${nextSeq}`;
-      setSetting(db, 'last_reg_seq', String(nextSeq));
-      db.prepare(
-        `UPDATE documents SET reg_number = ?, folder = 'sent', status = 'sent_to_azdoc', updated_at = ? WHERE id = ?`
-      ).run(regNumber, now, ingested.docId);
-      db.prepare(
-        `INSERT INTO azdoc_inbox (doc_id, reg_number, unit_id, co_executors_json, derkenar_az, sla_law_article, due_date_iso, controlled, status, delivered_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?)`
-      ).run(
-        ingested.docId,
-        regNumber,
-        routed.output.unit_id,
-        JSON.stringify(routed.output.co_executors),
-        derkenarAz,
-        slaMeta.law_article,
-        dueDateIso,
-        now,
-        now
-      );
-      appendAuditLog(db, {
-        actor: 'Avto',
-        action: 'Avto-yönləndirmə ilə AzDOC-a göndərildi',
-        docId: ingested.docId,
-        aiUnit: routed.output.unit_id,
-        finalUnit: routed.output.unit_id,
-        details: { reg_number: regNumber },
-        inTransaction: true,
-      });
-      db.exec('COMMIT');
-    } catch (err) {
+    runWithBusyRetry(() => {
+      db.exec('BEGIN IMMEDIATE');
       try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
+        const seqRow = toPlain<{ value: string }>(
+          db.prepare("SELECT value FROM app_settings WHERE key = 'last_reg_seq'").get()
+        );
+        let nextSeq = Number(seqRow?.value || '4182') + 1;
+        if (!Number.isFinite(nextSeq) || nextSeq < 1) {
+          nextSeq = 4183;
+        }
+        while (
+          db
+            .prepare('SELECT 1 FROM documents WHERE reg_number = ? LIMIT 1')
+            .get(`VM-${nextSeq}`)
+        ) {
+          nextSeq += 1;
+        }
+        const regNumber = `VM-${nextSeq}`;
+        setSetting(db, 'last_reg_seq', String(nextSeq));
+        db.prepare(
+          `UPDATE documents SET reg_number = ?, folder = 'sent', status = 'sent_to_azdoc', auto_routed = 1, updated_at = ? WHERE id = ?`
+        ).run(regNumber, now, ingested.docId);
+        db.prepare(
+          `INSERT INTO azdoc_inbox (doc_id, reg_number, unit_id, co_executors_json, derkenar_az, sla_law_article, due_date_iso, controlled, status, delivered_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?)`
+        ).run(
+          ingested.docId,
+          regNumber,
+          routed.output.unit_id,
+          JSON.stringify(routed.output.co_executors),
+          derkenarAz,
+          slaMeta.law_article,
+          dueDateIso,
+          now,
+          now
+        );
+        appendAuditLog(db, {
+          actor: 'Avto',
+          action: 'Avto-yönləndirmə ilə AzDOC-a göndərildi',
+          docId: ingested.docId,
+          aiUnit: routed.output.unit_id,
+          finalUnit: routed.output.unit_id,
+          details: {
+            reg_number: regNumber,
+            ai_confidence: safeConfidence,
+            min_confidence: autoRouteMinConfidence,
+          },
+          inTransaction: true,
+        });
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw err;
       }
-      throw err;
-    }
+    });
   }
 
   const finalRow = toPlain<DocumentRow>(

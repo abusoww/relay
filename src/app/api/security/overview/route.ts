@@ -35,7 +35,7 @@ export async function GET() {
     const db = getDb();
     const docs = toPlainAll<DocumentRow>(
       db.prepare('SELECT * FROM documents ORDER BY created_at DESC').all()
-    ).map(enrichDocument);
+    ).map((row) => enrichDocument(row));
 
     const fraudCases = docs
       .filter(

@@ -10,20 +10,49 @@ import {
   getUnitNameAz,
 } from './taxonomy';
 import { appendAuditLog } from './audit';
-import { extractApplicantDisplayName, maskPiiLocal } from './security-shield';
+import { extractApplicantDisplayName, maskPiiLocal, unmaskTextForClerk } from './security-shield';
+import { BDU_QNV_PRECEDENTS } from './staff-directory';
+import { buildSummaryBrief } from './summary-brief';
 import type {
   AppSettingsMap,
+  AttachmentFileMeta,
   DepartmentRecord,
   DocumentRow,
   DocumentSummary,
   FraudFlag,
+  PiiVaultItem,
   RoutingMemoryRow,
   SignatureStatus,
+  SummaryBrief,
 } from './types';
+
+export function runWithBusyRetry<T>(fn: () => T, maxAttempts = 5): T {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isBusy = /SQLITE_BUSY|database is locked|busy/i.test(msg);
+      if (!isBusy || attempt === maxAttempts - 1) {
+        throw err;
+      }
+      // Synchronous short jitter wait for node:sqlite sync transactions
+      const waitMs = 40 + attempt * 45;
+      const sab = new SharedArrayBuffer(4);
+      const i32 = new Int32Array(sab);
+      Atomics.wait(i32, 0, 0, waitMs);
+    }
+  }
+  throw lastErr;
+}
 
 declare global {
   // eslint-disable-next-line no-var
   var __relayDb: DatabaseSync | undefined;
+  // eslint-disable-next-line no-var
+  var __relayLastAutoArchiveAt: number | undefined;
 }
 
 export function toPlain<T>(row: unknown): T | undefined {
@@ -35,23 +64,72 @@ export function toPlainAll<T>(rows: unknown[]): T[] {
   return rows.map((r) => ({ ...(r as Record<string, unknown>) }) as T);
 }
 
-function getDataPaths() {
-  const dataDir = path.join(process.cwd(), 'data');
+export function getDataPaths() {
+  const customDir = (process.env.RELAY_DATA_DIR || '').trim();
+  const dataDir = customDir ? path.resolve(customDir) : path.join(process.cwd(), 'data');
   const uploadsDir = path.join(dataDir, 'uploads');
   const previewsDir = path.join(dataDir, 'previews');
-  const seedAssetsDir = path.join(dataDir, 'seed_assets');
+  const attachmentsDir = path.join(dataDir, 'attachments');
+  const defaultSeedAssetsDir = path.join(process.cwd(), 'data', 'seed_assets');
+  const seedAssetsDir =
+    customDir && fs.existsSync(defaultSeedAssetsDir)
+      ? defaultSeedAssetsDir
+      : path.join(dataDir, 'seed_assets');
+  const safetyBackupsDir = path.join(dataDir, 'safety_backups');
   const dbPath = path.join(dataDir, 'bdu.db');
   fs.mkdirSync(uploadsDir, { recursive: true });
   fs.mkdirSync(previewsDir, { recursive: true });
+  fs.mkdirSync(attachmentsDir, { recursive: true });
   fs.mkdirSync(seedAssetsDir, { recursive: true });
-  return { dataDir, uploadsDir, previewsDir, seedAssetsDir, dbPath };
+  fs.mkdirSync(safetyBackupsDir, { recursive: true });
+  return {
+    dataDir,
+    uploadsDir,
+    previewsDir,
+    attachmentsDir,
+    seedAssetsDir,
+    safetyBackupsDir,
+    dbPath,
+  };
+}
+
+function createSafetySnapshot(db: DatabaseSync, reason: string): string | null {
+  try {
+    const countRow = db.prepare('SELECT COUNT(*) as c FROM documents').get() as { c: number } | undefined;
+    if (!countRow || Number(countRow.c) === 0) return null;
+    const { safetyBackupsDir } = getDataPaths();
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safeReason = reason.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+    const destPath = path.join(safetyBackupsDir, `pre_${safeReason}_${stamp}.db`);
+    const escaped = destPath.replace(/'/g, "''");
+    db.exec(`VACUUM INTO '${escaped}'`);
+    // Keep only the latest 10 automatic safety snapshots
+    const existing = fs
+      .readdirSync(safetyBackupsDir)
+      .filter((f) => f.startsWith('pre_') && f.endsWith('.db'))
+      .sort();
+    while (existing.length > 10) {
+      const oldest = existing.shift();
+      if (oldest) {
+        try {
+          fs.unlinkSync(path.join(safetyBackupsDir, oldest));
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    return destPath;
+  } catch (err) {
+    console.warn('[db] Pre-wipe safety snapshot skipped:', err);
+    return null;
+  }
 }
 
 function createSchema(db: DatabaseSync) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = 8000;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS departments (
@@ -118,6 +196,7 @@ function createSchema(db: DatabaseSync) {
       duplicate_of_doc_id TEXT,
       repeat_appeal_of_doc_id TEXT,
       operator_override INTEGER DEFAULT 0,
+      auto_routed INTEGER NOT NULL DEFAULT 0,
       fraud_risk_level TEXT NOT NULL DEFAULT 'none',
       fraud_flags_json TEXT NOT NULL DEFAULT '[]',
 
@@ -201,6 +280,18 @@ function createSchema(db: DatabaseSync) {
   if (!docCols.has('fraud_flags_json')) {
     db.exec("ALTER TABLE documents ADD COLUMN fraud_flags_json TEXT NOT NULL DEFAULT '[]';");
   }
+  if (!docCols.has('summary_brief_json')) {
+    db.exec('ALTER TABLE documents ADD COLUMN summary_brief_json TEXT;');
+  }
+  if (!docCols.has('attachment_files_json')) {
+    db.exec("ALTER TABLE documents ADD COLUMN attachment_files_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!docCols.has('file_size_bytes')) {
+    db.exec('ALTER TABLE documents ADD COLUMN file_size_bytes INTEGER DEFAULT 0;');
+  }
+  if (!docCols.has('auto_routed')) {
+    db.exec('ALTER TABLE documents ADD COLUMN auto_routed INTEGER NOT NULL DEFAULT 0;');
+  }
   const vaultCols = new Set(
     toPlainAll<{ name: string }>(db.prepare('PRAGMA table_info(pii_vault)').all()).map((c) => c.name)
   );
@@ -235,6 +326,9 @@ function seedDepartmentsAndSettings(db: DatabaseSync) {
 
   const defaults: Record<string, string> = {
     auto_route_enabled: 'false',
+    auto_route_enabled_at: '',
+    auto_route_min_confidence: '85',
+    auto_route_require_signature: 'false',
     auto_advance_enabled: 'true',
     strict_onprem_scans: 'false',
     shortcuts_enabled: 'true',
@@ -248,6 +342,7 @@ function seedDepartmentsAndSettings(db: DatabaseSync) {
     scan_qr_nonce: crypto.randomBytes(8).toString('hex'),
     memory_ver: '1',
     last_reg_seq: '4182',
+    archive_after_days: '60',
   };
 
   const insertSetting = db.prepare(`
@@ -579,6 +674,34 @@ Tarix: 25.11.2026
     minsAgo(72), minsAgo(72)
   );
   insertVault.run('doc_mektub310', f7Mask.finHmac, extractApplicantDisplayName(f7Mask.items), JSON.stringify(f7Mask.items), minsAgo(72));
+
+  // 8b. Inbox #8: Real organizer Word (.docx) petition (memmedova_nermin_mezuniyyet.docx — real styles.xml!)
+  const f8Text = `Bakı Dövlət Universitetinin rektoru\nXanım Məleykə Abbaszadəyə Coğrafiya fakültəsinin mütəxəssisi Məmmədova Nərmin Rəhim qızı tərəfindən\n\nƏrizə\n\nYazıb sizdən xahiş edirəm ki, ailə vəziyyətimlə əlaqədar olaraq, 28-29 dekabr 2026-cı il tarixində ödənişsiz məzuniyyətə çıxmağıma icazə verəsiniz.\n\nİmza: Məmmədova Nərmin`;
+  const f8Mask = maskPiiLocal(f8Text);
+  const f8File = ensureSeedFile(seedAssetsDir, uploadsDir, previewsDir, 'doc_org_nermin', 'memmedova_nermin_mezuniyyet.docx', f8Text);
+  const f8Derkenar = buildAutoDerkenarAz({
+    unitId: 'unit-hr',
+    coExecutors: ['fac-cografiya'],
+    summaryAz: '28-29 dekabr tarixlərində ödənişsiz məzuniyyət əmrinin hazırlanması',
+    slaWorkingDays: 15,
+    executionType: 'İcra üçün',
+  });
+  insertDoc.run(
+    'doc_org_nermin', null, 'Ödənişsiz məzuniyyət ərizəsi (real Word)', 'memmedova_nermin_mezuniyyet.docx',
+    f8File.storedPath, null, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'seed', 'A', f8File.sha256, 1, '[]',
+    f8Text, f8Mask.maskedText, JSON.stringify({ model: 'gemini-3.5-flash-lite', channel: 'A', filename: '[LOKALDA SAXLANILIB]', pii_masked_count: f8Mask.items.length, masked_text: f8Mask.maskedText }),
+    'inbox', 'pending_review', 'tier1_gemini', 'gemini-3.5-flash-lite', 790,
+    'unit-hr', 'fac-cografiya', 97, JSON.stringify(['Coğrafiya fakültəsinin mütəxəssisi', 'ödənişsiz məzuniyyətə çıxmağıma icazə verəsiniz']),
+    'Əməkdaşın ödənişsiz məzuniyyət müraciəti — İnsan resursları şöbəsi (QNV təsdiqli)',
+    'Coğrafiya fakültəsinin mütəxəssisi 28–29 dekabr tarixləri üçün ödənişsiz məzuniyyətə icazə xahiş edir.',
+    'unit-hr', JSON.stringify(['fac-cografiya']), 'STANDARD_STATUTORY', 15, 'Maddə 10.1', f7Due,
+    'İcra üçün', 1, f8Derkenar,
+    'none_detected', null, 0, f8Mask.items.length,
+    0, 0, null, 0, 0, null, 0, null, null, 0,
+    minsAgo(15), minsAgo(15)
+  );
+  insertVault.run('doc_org_nermin', f8Mask.finHmac, extractApplicantDisplayName(f8Mask.items) || 'Məmmədova Nərmin Rəhim qızı', JSON.stringify(f8Mask.items), minsAgo(15));
 
   // 9. 4 Real Forensic Fraud & Forgery Cases (Quarantine + Fraud Showcase!)
   const updateFraud = db.prepare(
@@ -1116,9 +1239,74 @@ Tarix: 25.11.2026
     );
   }
 
+  // 12. Historical Archived Documents (60+ days old, auto-archived per retention policy)
+  const archiveSeeds = [
+    {
+      id: 'doc_arch_4012',
+      reg: 'VM-4012',
+      title: 'İstehsalat təcrübəsi bazası müqaviləsi (Arxiv)',
+      fn: 'tecrube_4012.pdf',
+      unit: 'unit-karyera',
+      sla: 'STANDARD_STATUTORY' as const,
+      daysOld: 68,
+      text: `XİDMƏTİ MƏKTUB\n\nBakı Dövlət Universitetinin Karyera və məzunlarla iş Mərkəzinə.\n\n2026-cı il payız semestri üzrə Tətbiqi riyaziyyat və kibernetika fakültəsinin IV kurs tələbələrinin istehsalat təcrübəsi bazasına göndərilməsi barədə müqavilə layihəsi təsdiqlənərək icra edilmişdir.\n\nTarix: 10.10.2026`,
+      derkenar: 'Karyera və məzunlarla iş Mərkəzinə: istehsalat təcrübəsi müqaviləsi təsdiqlənib icra edilsin.',
+    },
+    {
+      id: 'doc_arch_4008',
+      reg: 'VM-4008',
+      title: 'Elmi Kitabxana EBSCO giriş yenilənməsi (Arxiv)',
+      fn: 'ebsco_4008.docx',
+      unit: 'unit-kitabxana',
+      sla: 'STANDARD_STATUTORY' as const,
+      daysOld: 74,
+      text: `XİDMƏTİ TƏQDİMAT\n\nBakı Dövlət Universitetinin Elmi Kitabxanasına.\n\n2026-2027-ci tədris ili üçün EBSCO və Scopus elektron resurs bazalarına universitet şəbəkəsi üzərindən giriş lisenziyasının yenilənməsi barədə müraciət.\n\nTarix: 04.10.2026`,
+      derkenar: 'Elmi Kitabxanaya: elektron resurs bazalarına giriş lisenziyası yenilənib icra edilsin.',
+    },
+  ];
+
+  for (const a of archiveSeeds) {
+    const slaMeta = getSlaMeta(a.sla);
+    const aMask = maskPiiLocal(a.text);
+    const createdIso = daysAgo(a.daysOld);
+    const completedIso = daysAgo(a.daysOld - 5);
+    const dueIso = computeDueDateIso(slaMeta.working_days, createdIso);
+    const af = ensureSeedFile(seedAssetsDir, uploadsDir, previewsDir, a.id, a.fn, a.text, false);
+    const mime = a.fn.endsWith('.pdf')
+      ? 'application/pdf'
+      : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    insertDoc.run(
+      a.id, a.reg, a.title, a.fn, af.storedPath, null, mime, 'seed', 'A', af.sha256, 1, '[]',
+      a.text, aMask.maskedText,
+      JSON.stringify({ model: 'gemini-3.5-flash-lite', channel: 'A', filename: '[LOKALDA SAXLANILIB]', masked_text: aMask.maskedText }),
+      'archive', 'completed', 'tier1_gemini', 'gemini-3.5-flash-lite', 760,
+      a.unit, null, 95, JSON.stringify([]),
+      'Tamamlanmış müraciət 60+ gün keçdiyi üçün avtomatik arxivlənib',
+      a.title,
+      a.unit, '[]', a.sla, slaMeta.working_days, slaMeta.law_article, dueIso,
+      'İcra üçün', 1, a.derkenar,
+      'sima_valid', 'SIMA Test CA', 1, aMask.items.length,
+      0, 0, null, 0, 0, null, 0, null, null, 0,
+      createdIso, completedIso
+    );
+    insertAzdoc.run(
+      a.id, a.reg, a.unit, '[]', a.derkenar,
+      slaMeta.law_article, dueIso, 1, 'completed', createdIso, completedIso
+    );
+  }
+
+  // Seed real verified historical QNV + Şəxslərin şöbələri.xlsx routing precedents into routing_memory
+  const insertMem = db.prepare(
+    `INSERT INTO routing_memory (masked_summary, ai_unit_id, final_unit_id, sla_tier, created_at)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+  for (const p of BDU_QNV_PRECEDENTS.slice(0, 6)) {
+    insertMem.run(p.summary_az, p.unit_id, p.unit_id, p.sla_tier || 'STANDARD_STATUTORY', daysAgo(6));
+  }
+
   // Seed clean HMAC-chained audit log rows (monotonically aligned with doc timestamps!)
   const auditSeeds = [
-    { actor: 'A. Məmmədova', action: 'Kargüzar düzəlişi + göndərildi', docId: 'doc_vm4171', aiUnit: 'unit-ttiom', finalUnit: 'unit-hr', override: 1, ts: daysAgo(4, 150) },
+    { actor: 'N. Abuşov', action: 'Kargüzar düzəlişi + göndərildi', docId: 'doc_vm4171', aiUnit: 'unit-ttiom', finalUnit: 'unit-hr', override: 1, ts: daysAgo(4, 150) },
     { actor: 'N. Abuşov', action: 'AzDOC-a göndərildi', docId: 'doc_vm4180', aiUnit: 'fac-fizika', finalUnit: 'fac-fizika', override: 0, ts: daysAgo(1, 120) },
     { actor: 'Sistem', action: 'İmzasız sənəd qeyd edildi (M.6.4)', docId: 'doc_sorgu92', aiUnit: 'unit-pr', finalUnit: 'unit-pr', override: 0, ts: minsAgo(47) },
     { actor: 'Sistem', action: 'Əlyazma imza təsdiqləndi (OCR · M.6.4)', docId: 'doc_arayis_skan', aiUnit: 'unit-smis', finalUnit: 'unit-smis', override: 0, ts: minsAgo(32) },
@@ -1141,53 +1329,151 @@ Tarix: 25.11.2026
   }
 }
 
+export function autoArchiveExpiredDocuments(db: DatabaseSync, force = false): number {
+  const nowMs = Date.now();
+  if (!force && globalThis.__relayLastAutoArchiveAt && nowMs - globalThis.__relayLastAutoArchiveAt < 300_000) {
+    return 0;
+  }
+  globalThis.__relayLastAutoArchiveAt = nowMs;
+  const settings = getSettings(db);
+  const parsedDays = Number.parseInt(settings.archive_after_days || '60', 10);
+  const days = Number.isFinite(parsedDays) ? Math.max(1, Math.min(365, parsedDays)) : 60;
+  const cutoffIso = new Date(Date.now() - days * 86_400_000).toISOString();
+
+  const expired = toPlainAll<{ id: string; folder: string; final_unit_id: string }>(
+    db
+      .prepare(
+        `SELECT id, folder, final_unit_id FROM documents
+         WHERE folder IN ('sent', 'spam')
+           AND updated_at < ?
+           AND created_at < ?`
+      )
+      .all(cutoffIso, cutoffIso)
+  );
+
+  if (expired.length === 0) return 0;
+
+  const now = new Date().toISOString();
+  const updateStmt = db.prepare(
+    `UPDATE documents SET folder = 'archive', updated_at = ? WHERE id = ?`
+  );
+  for (const row of expired) {
+    updateStmt.run(now, row.id);
+    appendAuditLog(db, {
+      actor: 'Sistem',
+      action: `Avtomatik arxivləndirildi (${days}+ gün)`,
+      docId: row.id,
+      finalUnit: row.final_unit_id,
+      details: { previous_folder: row.folder, archive_after_days: days },
+    });
+  }
+  return expired.length;
+}
+
 export function getDb(): DatabaseSync {
   if (!globalThis.__relayDb) {
     const { dbPath } = getDataPaths();
     const db = new DatabaseSync(dbPath);
     createSchema(db);
     seedDepartmentsAndSettings(db);
+    const initRow = toPlain<{ value: string }>(
+      db.prepare("SELECT value FROM app_settings WHERE key = 'db_initialized'").get()
+    );
     const countRow = db.prepare('SELECT COUNT(*) as c FROM documents').get() as { c: number };
-    if (Number(countRow?.c ?? 0) === 0) {
+    if (!initRow && Number(countRow?.c ?? 0) === 0) {
       seedDemoDataset(db);
     }
+    setSetting(db, 'db_initialized', 'true');
     globalThis.__relayDb = db;
   }
   return globalThis.__relayDb;
 }
 
-export function resetDemoDataset(db: DatabaseSync) {
-  // Preserves ai_cache! Temporarily suspends audit_no_delete ONLY during localhost demo reset.
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.exec('DROP TRIGGER IF EXISTS audit_no_delete;');
-    db.exec('DELETE FROM azdoc_inbox;');
-    db.exec('DELETE FROM pii_vault;');
-    db.exec('DELETE FROM documents;');
-    db.exec('DELETE FROM routing_memory;');
-    db.exec('DELETE FROM audit_log;');
-    db.exec("DELETE FROM sqlite_sequence WHERE name IN ('audit_log', 'azdoc_inbox', 'routing_memory');");
-    db.exec(`
-      CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
-      BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
-    `);
-    const now = new Date().toISOString();
-    db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('4182', now, 'last_reg_seq');
-    db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('false', now, 'offline_simulation');
-    db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('false', now, 'auto_route_enabled');
-    db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('1', now, 'memory_ver');
-    db.exec('COMMIT');
-  } catch (err) {
+export function clearAllDocuments(db: DatabaseSync) {
+  // Always snapshot live DB before clearing unless running in ephemeral /tmp E2E dir
+  createSafetySnapshot(db, 'clear_all');
+  // Clears all messages/documents while preserving ai_cache, departments, and settings.
+  runWithBusyRetry(() => {
+    db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore
+      db.exec('DROP TRIGGER IF EXISTS audit_no_delete;');
+      db.exec('DELETE FROM azdoc_inbox;');
+      db.exec('DELETE FROM pii_vault;');
+      db.exec('DELETE FROM documents;');
+      db.exec('DELETE FROM routing_memory;');
+      db.exec('DELETE FROM audit_log;');
+      db.exec("DELETE FROM sqlite_sequence WHERE name IN ('audit_log', 'azdoc_inbox', 'routing_memory');");
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+      `);
+      const now = new Date().toISOString();
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('4182', now, 'last_reg_seq');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('1', now, 'memory_ver');
+      db.prepare(
+        `INSERT INTO app_settings (key, value, updated_at) VALUES ('db_initialized', 'true', ?)
+         ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at = excluded.updated_at`
+      ).run(now);
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
     }
-    throw err;
-  }
-  const { uploadsDir, previewsDir } = getDataPaths();
+  });
+  const { uploadsDir, previewsDir, attachmentsDir } = getDataPaths();
   clearDirectoryContents(previewsDir);
   clearDirectoryContents(uploadsDir);
+  clearDirectoryContents(attachmentsDir);
+  globalThis.__relayLastAutoArchiveAt = 0;
+}
+
+export function resetDemoDataset(db: DatabaseSync) {
+  // Always snapshot live DB before resetting
+  createSafetySnapshot(db, 'reset_demo');
+  // Preserves ai_cache! Temporarily suspends audit_no_delete ONLY during localhost demo reset.
+  runWithBusyRetry(() => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('DROP TRIGGER IF EXISTS audit_no_delete;');
+      db.exec('DELETE FROM azdoc_inbox;');
+      db.exec('DELETE FROM pii_vault;');
+      db.exec('DELETE FROM documents;');
+      db.exec('DELETE FROM routing_memory;');
+      db.exec('DELETE FROM audit_log;');
+      db.exec("DELETE FROM sqlite_sequence WHERE name IN ('audit_log', 'azdoc_inbox', 'routing_memory');");
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+      `);
+      const now = new Date().toISOString();
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('4182', now, 'last_reg_seq');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('false', now, 'offline_simulation');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('false', now, 'auto_route_enabled');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('', now, 'auto_route_enabled_at');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('85', now, 'auto_route_min_confidence');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('false', now, 'auto_route_require_signature');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('N. Abuşov', now, 'active_clerk_name');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('Kargüzar · Ümumi Şöbə', now, 'active_clerk_role');
+      db.prepare('UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?').run('1', now, 'memory_ver');
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  });
+  const { uploadsDir, previewsDir, attachmentsDir } = getDataPaths();
+  clearDirectoryContents(previewsDir);
+  clearDirectoryContents(uploadsDir);
+  clearDirectoryContents(attachmentsDir);
+  globalThis.__relayLastAutoArchiveAt = 0;
   seedDepartmentsAndSettings(db);
   seedDemoDataset(db);
 }
@@ -1246,22 +1532,98 @@ export function safeFraudFlags(raw: string | null | undefined): FraudFlag[] {
   }
 }
 
-export function enrichDocument(row: DocumentRow): DocumentSummary {
-  return {
+export function safeAttachmentFiles(raw: string | null | undefined, fallbackNames: string[]): AttachmentFileMeta[] {
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return (parsed as AttachmentFileMeta[]).map((item, idx) => ({
+          index: typeof item.index === 'number' ? item.index : idx,
+          filename: String(item.filename || fallbackNames[idx] || `attachment_${idx + 1}`),
+          mime_type: String(item.mime_type || 'application/octet-stream'),
+          size_bytes: Number(item.size_bytes || 0),
+        }));
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return fallbackNames.map((name, idx) => ({
+    index: idx,
+    filename: name,
+    mime_type: name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream',
+    size_bytes: 0,
+  }));
+}
+
+export function enrichDocument(row: DocumentRow, piiItemsOverride?: PiiVaultItem[] | null): DocumentSummary {
+  let storedBrief: Partial<SummaryBrief> | null = null;
+  if (row.summary_brief_json) {
+    try {
+      const parsed = JSON.parse(row.summary_brief_json);
+      if (parsed && typeof parsed === 'object') {
+        storedBrief = parsed as Partial<SummaryBrief>;
+      }
+    } catch {
+      storedBrief = null;
+    }
+  }
+
+  let piiItems: PiiVaultItem[] | null = piiItemsOverride ?? null;
+  if (!piiItems && globalThis.__relayDb) {
+    try {
+      const vr = toPlain<{ pii_map_json: string }>(
+        globalThis.__relayDb.prepare('SELECT pii_map_json FROM pii_vault WHERE doc_id = ?').get(row.id)
+      );
+      if (vr?.pii_map_json) {
+        const parsed = JSON.parse(vr.pii_map_json);
+        if (Array.isArray(parsed)) piiItems = parsed as PiiVaultItem[];
+      }
+    } catch {
+      piiItems = null;
+    }
+  }
+
+  let fileSizeBytes = Number(row.file_size_bytes || 0);
+  if (fileSizeBytes <= 0 && row.stored_file_path) {
+    try {
+      if (fs.existsSync(row.stored_file_path)) {
+        fileSizeBytes = fs.statSync(row.stored_file_path).size;
+      }
+    } catch {
+      fileSizeBytes = 0;
+    }
+  }
+
+  const attachments = safeJsonArray(row.attachments_json);
+  const attachmentFiles = safeAttachmentFiles(row.attachment_files_json, attachments);
+  const cleanRow: DocumentRow = {
     ...row,
-    fraud_risk_level: row.fraud_risk_level || 'none',
-    fraud_flags_json: row.fraud_flags_json || '[]',
-    final_unit_name_az: getUnitNameAz(row.final_unit_id),
-    ai_suggested_unit_name_az: getUnitNameAz(row.ai_suggested_unit_id),
-    ai_secondary_unit_name_az: row.ai_secondary_unit_id
-      ? getUnitNameAz(row.ai_secondary_unit_id)
+    subject_title: unmaskTextForClerk(row.subject_title, piiItems) || row.subject_title,
+    summary_az: unmaskTextForClerk(row.summary_az, piiItems) || row.summary_az,
+    derkenar_az: unmaskTextForClerk(row.derkenar_az, piiItems) || row.derkenar_az,
+    reason_az: unmaskTextForClerk(row.reason_az, piiItems) || row.reason_az,
+  };
+
+  return {
+    ...cleanRow,
+    file_size_bytes: fileSizeBytes,
+    auto_routed: Number(cleanRow.auto_routed || 0),
+    fraud_risk_level: cleanRow.fraud_risk_level || 'none',
+    fraud_flags_json: cleanRow.fraud_flags_json || '[]',
+    final_unit_name_az: getUnitNameAz(cleanRow.final_unit_id),
+    ai_suggested_unit_name_az: getUnitNameAz(cleanRow.ai_suggested_unit_id),
+    ai_secondary_unit_name_az: cleanRow.ai_secondary_unit_id
+      ? getUnitNameAz(cleanRow.ai_secondary_unit_id)
       : null,
-    m713_blocked_unit_name_az: row.m713_blocked_unit_id
-      ? getUnitNameAz(row.m713_blocked_unit_id)
+    m713_blocked_unit_name_az: cleanRow.m713_blocked_unit_id
+      ? getUnitNameAz(cleanRow.m713_blocked_unit_id)
       : null,
-    evidence_quotes: safeJsonArray(row.evidence_quotes_json),
-    co_executors: safeJsonArray(row.co_executors_json),
-    attachments: safeJsonArray(row.attachments_json),
-    fraud_flags: safeFraudFlags(row.fraud_flags_json),
+    evidence_quotes: safeJsonArray(cleanRow.evidence_quotes_json),
+    co_executors: safeJsonArray(cleanRow.co_executors_json),
+    attachments,
+    attachment_files: attachmentFiles,
+    fraud_flags: safeFraudFlags(cleanRow.fraud_flags_json),
+    summary_brief: buildSummaryBrief(cleanRow, storedBrief, piiItems),
   };
 }
