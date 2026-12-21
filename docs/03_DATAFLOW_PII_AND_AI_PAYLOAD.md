@@ -1,17 +1,14 @@
-# Relay — Exact Dataflow, PII Reliability Audit & Raw AI Payload Spec
+# Dataflow, PII Masking & Raw AI Payloads
 
-> **Why This Document Exists:** Zero black boxes. Inspect the **exact bytes** sent to Gemini & Cloudflare Workers AI, understand **every honest boundary** of local Azerbaijani PII masking, and see how Relay keeps original SİMA/ASAN signed PDFs **byte-immutable**.
+Specification of what stays local versus what crosses Boundary B to external AI providers.
 
----
+## 1. Local Storage (`data/` & SQLite `pii_vault`)
 
-## 1. EXACT Raw Payload Sent to Cloud AI (Masked Text Copy Only — Original PDF Untouched!)
+When a document such as `Eliyev_Murad_7AB49KQ.pdf` is ingested:
 
-Suppose Murad uploads `Eliyev_Murad_7AB49KQ.pdf`:
-> *"Bakı Dövlət Universitetinin Rektorluğuna. Fizika fakültəsi, qrup FZ-304 tələbəsi Əliyev Murad Rəşad oğlu (FİN: 7AB49KQ, Ş/V: AZE 18429103, Tel: +994 50 555 12 34, E-poçt: murad.eliyev@mail.az, Ünvan: Bakı ş., Yasamal r., Mətbuat pr. 14) tərəfindən ƏRİZƏ. 15.12.2026 tarixli Kvant mexanikası imtahan nəticəsinə apellyasiya qaydasında yenidən baxılmasını xahiş edirəm."*
+- **Original file (`data/uploads/`):** Stored unmodified. Signed PDFs remain byte-immutable so PKCS#7 / `SİMA` / `ASAN` signatures stay intact.
+- **Local `pii_vault`:** Retains the nonced PII mapping and a local salted `fin_hmac` for `M.8.1.5` repeat-appeal matching.
 
-### Step A — What STAYS 100% Local (`app/data/uploads/` + SQLite `pii_vault`):
-- **Original Signed PDF Binary:** Stored **100% byte-immutable** (never modified, so PKCS#7 / SİMA cryptographic signature stays intact!).
-- **Local `pii_vault`:** Stores nonced keys + salted `fin_hmac` (for local **`M.8.1.5` repeat-appeal alerts**!).
 ```json
 {
   "doc_id": "doc_8f4e2a91",
@@ -28,8 +25,9 @@ Suppose Murad uploads `Eliyev_Murad_7AB49KQ.pdf`:
 }
 ```
 
-### Step B — EXACT JSON Body Sent to Tier 1 (`gemini-3.5-flash-lite` / `3.1-flash-lite`):
-*(Filename replaced with `doc_8f4e2a91.pdf`, `<`/`>` escaped, zero-width/bidi chars stripped, wrapped in random-nonce XML `<doc_untrusted_9f2b1c4a>`, plus up to 5 strictly sanitized clerk precedents in `<verified_clerk_precedents>`!)*
+## 2. Outbound Tier 1 Payload (Google Gemini)
+
+Before leaving the host, the original filename is replaced with `doc_<id>`, `<` / `>` are escaped, zero-width and bidi characters are stripped, PII is replaced with bracketed placeholders, and the body is wrapped in a random-nonce XML tag (`<doc_untrusted_9f2b1c4a>`).
 
 ```json
 {
@@ -50,7 +48,7 @@ Suppose Murad uploads `Eliyev_Murad_7AB49KQ.pdf`:
       "type": "OBJECT",
       "properties": {
         "is_bdu_relevant": { "type": "BOOLEAN" },
-        "unit_id": { "type": "STRING", "enum": ["out-of-scope-spam", "fac-fizika", "fac-huquq", "...all 36 live BDU units..."] },
+        "unit_id": { "type": "STRING" },
         "secondary_unit_id": { "type": "STRING" },
         "co_executors": { "type": "ARRAY", "items": { "type": "STRING" } },
         "sla_tier": { "type": "STRING", "enum": ["IMMEDIATE_24H", "FORWARDING_3D", "STANDARD_STATUTORY", "ETHICS_INVESTIGATION_20D", "EXTENDED_INVESTIGATION"] },
@@ -69,27 +67,19 @@ Suppose Murad uploads `Eliyev_Murad_7AB49KQ.pdf`:
 }
 ```
 
-### Step C — Distinct Tier 2 Cloudflare Workers AI Wire Format (Verified Dec 18!):
-- **Text (`@cf/qwen/qwen3.8-27b` → `@cf/mistralai/mistral-small-3.1-24b-instruct`):** OpenAI-style `{ "messages": [...], "temperature": 0.1 }`.
-- **Vision (`@cf/meta/llama-4-scout-17b-16e-instruct` — live-verified on base64 PNG in `1.13s`!):** `user.content = [{ "type": "text", "text": "..." }, { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,..." } }]` + requires **`transcribed_text`** & **`injection_suspected`** → post-OCR PII masking & post-OCR injection regex run immediately before saving to SQLite!
-- **Response Parser:** Reads `result.choices[0].message.content ?? result.response`, strips `<think>...</think>` & markdown fences, validates via **Zod**!
+## 3. Outbound Tier 2 Payload (Cloudflare Workers AI)
 
----
+- **Text models (`@cf/qwen/qwen3.8-27b`, `@cf/mistralai/mistral-small-3.1-24b-instruct`):** OpenAI-compatible `{ "messages": [...], "temperature": 0.1 }`.
+- **Vision model (`@cf/meta/llama-4-scout-17b-16e-instruct`):** Sends `image_url` (`data:image/jpeg;base64,...`) and requests `transcribed_text` + `injection_suspected`. Post-OCR PII masking and injection checks run before storing to SQLite.
+- **Response parser:** Reads `result.choices[0].message.content ?? result.response`, strips `<think>...</think>` blocks and markdown code fences, and validates against the Zod schema.
 
-## 2. HONEST PII & LEGAL BOUNDARIES (`998-IIIQ` & `1308-IVQ`)
+## 4. Masking & Signature Boundaries
 
-> **Honesty Rule:** UI labels read **`Maskalanmış (Lokal Filtr)`** (Channel A) and **`📷 Şəkil (Kanal B — Demo / On-Prem)`** (Channel B) — we NEVER claim unmeasured theoretical `"100%"` or `"0% PII"` absolutes! Exact empirical metrics are measured live on Dec 19.
+- **Masking scope:** Local regex + morphological Azerbaijani surname/patronymic detection + staff directory hints (`src/lib/staff-directory.ts`, which emits only canonical `unit_id` hints and never staff names to cloud prompts). UI labels reflect this honestly (`Maskalanmış (Lokal Filtr)` for Channel A, `Şəkil (Kanal B)` for Channel B).
+- **Art. 2.1.6 filter:** Unit names and academic course contexts are stripped prior to health/psychological keyword matching to avoid false blocks on `fac-sep` or syllabus memos. Genuine matches stay local (`0` cloud bytes).
+- **On-prem deployment:** Setting an internal Ollama/vLLM URL in Settings with `Strict On-Prem` routes all inference locally.
+- **Signature checks:** `/usr/bin/pdfsig -nocert` checks `/Type /Sig` presence, `Signature is Valid`, and `Total document signed` (flagging post-sign incremental tampering). Exit code `2` maps to unsigned (`M.6.4`). Full CA/OCSP chain validation remains in `AzDOC Pro`.
 
-1. **Structured PII + Inflected AZ Surnames:** FIN, `AZE/AA`, phone, email (body + `.eml` headers + attachments), IBAN/card, DOB, address, petition anchors, curated AZ names + inflected/ASCII surnames (`-ovun/-ovanın/-yevə/-yevdən`, `Eliyev`/`Memmedov`) guarded by the **36-unit BDU Protected Allowlist**.
-2. **Allowlist & Course-Title-Safe `Maddə 2.1.6` Hard Cloud Block:** Strip BOTH BDU unit names (`Sosial elmlər və psixologiya fakültəsi`, `kafedrası`) AND academic course titles (`"Genderin psixoloji problemləri" fənni`, `tədris olunur`, `açıq/interaktiv dərs`) *before* health/psych keyword scanning, and require personal/clinical context for `psixoloji` so `fac-sep` and real BDU course memos never false-trigger; genuine `M.2.1.6` docs are **hard-blocked from external cloud egress**!
-3. **`Maddə 7.13` Whistleblower Conflict Lock:** `M.9.2` ethics/corruption complaints lock strictly to `unit-rektorluq` (`confidential = 1`) and strip any accused faculty from `co_executors`!
-4. **Hidden Metadata Strip, Magic-Byte Dispatch & Embedded Scan Extraction:** Filenames → `doc_<uuid>`, `.eml` headers masked + top 2 attachments parsed, parser dispatched by verified magic bytes (safely handles real BDU PDFs misnamed `.docx`), image-only `.docx` files unpack `word/media/*` (max 2 images) through EXIF-stripping `magick` → Channel B Vision OCR, and scanned PDFs render **first + last page (max 2 pages)** via `pdfinfo` + `pdftoppm`.
-5. **On-Prem Production Path:** For 100% air-gapped local processing (including real handwritten scans), BDU enters 1 internal **Ollama/vLLM URL** in `⚙ Ayarlar` with fail-closed **`Strict On-Prem`** enabled.
-
----
-
-## 3. Honest Truth on SİMA / ASAN Signatures (`/usr/bin/pdfsig`)
-- Native `/usr/bin/pdfsig -nocert` inspects real PKCS#7 `/Type /Sig` blocks in `<15ms`:
-  - **Exit code `2`** = unsigned (`⚠ İmzasız / Anonim (M.6.4)`).
-  - Verifies BOTH `Signature is Valid` AND `Total document signed` (catching post-sign incremental tampering).
-  - **Byte-Immutable Original PDF:** The signed PDF file is **never modified** — it passes untouched to AzDOC, where legal CA/OCSP revocation verification stays!
+<p align="center">
+  <img src="https://raw.githubusercontent.com/catppuccin/catppuccin/main/assets/footers/gray0_ctp_on_line.svg?sanitize=true" alt="catppuccin footer" />
+</p>
