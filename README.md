@@ -4,6 +4,16 @@ Intake, PII redaction, and routing gateway for Baku State University (`AzDOC Pro
 
 Relay does not replace `AzDOC Pro`. It sits in front of the central chancellery inbox as a local-first triage and `dərkənar` drafting layer, forwarding approved assignments to BDU's 36 official units (16 faculties, 20 departments/centers) without altering existing workflows.
 
+![Relay Operator Console](docs/assets/01-operator-inbox.png)
+
+## Interface
+
+| Local PII Shield & Evidence X-Ray | Cursive Handwritten Scan & Vision Triage |
+|---|---|
+| ![Local PII Redaction and X-Ray](docs/assets/02-pii-shield-xray.png) | ![Handwritten Scan Triage](docs/assets/03-handwritten-scan.png) |
+| **Fraud, Tampering & Injection Forensics** | **Downstream `AzDOC Pro` Unit Inbox** |
+| ![Security and Fraud Forensics](docs/assets/04-security-forensics.png) | ![AzDOC Pro Downstream Inbox](docs/assets/05-azdoc-pro-sandbox.png) |
+
 ## Architecture Overview
 
 - **Magic-byte ingestion (`src/lib/ingest.ts`):** Dispatches parsers by file signature rather than extension, handling misnamed files (e.g., PDFs saved as `.docx`), image-only `.docx` archives (`word/media/*` via `unzip` + EXIF-stripped `magick`), and RFC-822 `.eml` mail with top-2 attachment extraction via `mailparser`.
